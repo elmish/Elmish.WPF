@@ -499,6 +499,8 @@ type [<AllowNullLiteral>] CounterViewModel (args) =
   member _.Reset = base.Get() (Binding.CmdT.set Counter.canReset Counter.Reset)
 ```
 
+The `args` parameter of the constructor is a `ViewModelArgs<'model, 'msg>`. Its `InitialModel` property is the model that the view model is created from, for example to choose the type of a child view model by the model of an element of a sub-model sequence, and its `Logger` property is the logger of the view model.
+
 ### Typed Bindings
 
 When creating a list of bindings, the output type of each property must be boxed (to `obj`) in order to insert them into the same list. With individually declared bindings on a class member, this restriction is lifted. Therefore we have a set of bindings (denoted with the `T` suffix on the function or the containing module) that do not box the output type.

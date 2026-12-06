@@ -144,6 +144,38 @@ module Helpers =
     Binding.subModelSelectedItem (subModelSeqBindingName, get, set) name
 
 
+module ViewModelArgsMembers =
+
+
+  type internal ArgsVm(args: ViewModelArgs<int, unit>) =
+    inherit ViewModelBase<int, unit>(args)
+
+    member _.InitialModel = args.InitialModel
+    member _.Logger = args.Logger
+
+
+  [<Fact>]
+  let ``InitialModel should return the model that the view model is created from`` () =
+    Property.check <| property {
+      let! m = GenX.auto<int>
+
+      let vm = ArgsVm(ViewModelArgs.simple m)
+
+      test <@ vm.InitialModel = m @>
+    }
+
+
+  [<Fact>]
+  let ``Logger should return the logger of the view model`` () =
+    let logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<int>.Instance :> Microsoft.Extensions.Logging.ILogger
+    let args = ViewModelArgs.create 0 ignore "" { LoggingViewModelArgs.none with log = logger }
+
+    let vm = ArgsVm(args)
+
+    test <@ obj.ReferenceEquals(vm.Logger, logger) @>
+
+
+
 module OneWay =
 
 
