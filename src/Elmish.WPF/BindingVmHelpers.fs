@@ -306,8 +306,8 @@ module internal MapOutputType =
         Validate = b.Validate
       }
 
-  let boxVm b = recursiveCase box unbox b
-  let unboxVm b = recursiveCase unbox box b
+  let boxVm b = recursiveCase box unboxAllowingNull b
+  let unboxVm b = recursiveCase unboxAllowingNull box b
 
 type SubModelSelectedItemLast() =
 

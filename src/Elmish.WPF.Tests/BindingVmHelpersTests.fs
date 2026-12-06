@@ -134,3 +134,129 @@ module Update =
     GenX.auto<Guid> |> check
     GenX.auto<string> |> GenX.withNull |> check
     GenX.auto<obj> |> GenX.withNull |> check
+
+
+/// An F# record does not allow the null literal, but Unchecked.defaultof returns null for it.
+type Payload = { Value: int }
+
+module NullOfTypeWithoutNull =
+
+  let private nullPayload = Unchecked.defaultof<Payload>
+
+  let private isNullPayload (payload: Payload) = isNull (box payload)
+
+  let private initialize model dispatch (binding: Binding<'model, 'msg, 't>) =
+    Initialize(LoggingViewModelArgs.none, name, noGetSelectedItemCall)
+      .Recursive(model, dispatch, (fun () -> model), binding.Data)
+      .Value
+
+  let private get model vmBinding =
+    match Get(name).Recursive(model, vmBinding) with
+    | Ok value -> value
+    | Error e -> failwith $"Get failed with {e}"
+
+
+  [<Fact>]
+  let ``unboxT should unbox null to null for a type that does not allow null`` () =
+    let binding = Binding.OneWayT.id<Payload, unit> name |> Binding.boxT |> Binding.unboxT
+    let vmBinding = initialize nullPayload ignore binding
+
+    test <@ isNullPayload (get nullPayload vmBinding) @>
+
+
+  [<Fact>]
+  let ``boxT should unbox null to null for a type that does not allow null`` () =
+    let dispatched = ResizeArray<Payload>()
+    let binding = Binding.TwoWayT.id<Payload> name |> Binding.boxT
+    let vmBinding = initialize nullPayload dispatched.Add binding
+
+    test <@ Set(box nullPayload).Recursive(nullPayload, vmBinding) @>
+    test <@ dispatched.Count = 1 && isNullPayload dispatched.[0] @>
+
+
+  [<Fact>]
+  let ``boxVm and unboxVm should get and set null for a type that does not allow null`` () =
+    let dispatched = ResizeArray<Payload>()
+    let vmBinding =
+      initialize nullPayload dispatched.Add (Binding.TwoWayT.id<Payload> name)
+      |> MapOutputType.boxVm
+      |> MapOutputType.unboxVm
+
+    test <@ isNullPayload (get nullPayload vmBinding) @>
+    test <@ Set(nullPayload).Recursive(nullPayload, vmBinding) @>
+    test <@ dispatched.Count = 1 && isNullPayload dispatched.[0] @>
+
+
+  [<Fact>]
+  let ``a one-way sequence binding should contain null items of a type that does not allow null`` () =
+    let getId (payload: Payload) = if isNullPayload payload then -1 else payload.Value
+    let binding : Binding<Payload list, unit> = Binding.oneWaySeq ((fun (items: Payload list) -> items), (=), getId) name
+    let model = [ { Value = 1 }; nullPayload; { Value = 2 } ]
+    let vmBinding = initialize model ignore binding
+
+    let items = get model vmBinding :?> System.Collections.IEnumerable
+
+    test <@ items |> Seq.cast<obj> |> Seq.map (fun item -> if isNull item then -1 else (item :?> Payload).Value) |> Seq.toList = [ 1; -1; 2 ] @>
+
+
+  [<Fact>]
+  let ``OneWayT.optobj and OneWayT.voptobj should get null for a missing value and the value for a present value`` () =
+    let payload = { Value = 1 }
+    let optVmBinding = initialize None ignore (Binding.OneWayT.optobj<Payload, unit> name)
+    let voptVmBinding = initialize ValueNone ignore (Binding.OneWayT.voptobj<Payload, unit> name)
+
+    test <@ isNullPayload (get None optVmBinding) @>
+    test <@ get (Some payload) optVmBinding = payload @>
+    test <@ isNullPayload (get ValueNone voptVmBinding) @>
+    test <@ get (ValueSome payload) voptVmBinding = payload @>
+
+
+  [<Fact>]
+  let ``OneWayToSourceT.optobj and OneWayToSourceT.voptobj should set a missing value for null and a present value for a value`` () =
+    let payload = { Value = 1 }
+    let optDispatched = ResizeArray<Payload option>()
+    let voptDispatched = ResizeArray<Payload voption>()
+    let optVmBinding = initialize () optDispatched.Add (Binding.OneWayToSourceT.optobj<Payload, unit> name)
+    let voptVmBinding = initialize () voptDispatched.Add (Binding.OneWayToSourceT.voptobj<Payload, unit> name)
+
+    test <@ Set(nullPayload).Recursive((), optVmBinding) @>
+    test <@ Set(payload).Recursive((), optVmBinding) @>
+    test <@ Set(nullPayload).Recursive((), voptVmBinding) @>
+    test <@ Set(payload).Recursive((), voptVmBinding) @>
+
+    test <@ List.ofSeq optDispatched = [ None; Some payload ] @>
+    test <@ List.ofSeq voptDispatched = [ ValueNone; ValueSome payload ] @>
+
+
+  [<Fact>]
+  let ``TwoWayT.optobj and TwoWayT.voptobj should map a missing value to null and null to a missing value`` () =
+    let payload = { Value = 1 }
+    let optDispatched = ResizeArray<Payload option>()
+    let voptDispatched = ResizeArray<Payload voption>()
+    let optVmBinding = initialize None optDispatched.Add (Binding.TwoWayT.optobj<Payload> name)
+    let voptVmBinding = initialize ValueNone voptDispatched.Add (Binding.TwoWayT.voptobj<Payload> name)
+
+    test <@ isNullPayload (get None optVmBinding) @>
+    test <@ get (Some payload) optVmBinding = payload @>
+    test <@ isNullPayload (get ValueNone voptVmBinding) @>
+    test <@ get (ValueSome payload) voptVmBinding = payload @>
+
+    test <@ Set(nullPayload).Recursive(None, optVmBinding) @>
+    test <@ Set(payload).Recursive(None, optVmBinding) @>
+    test <@ Set(nullPayload).Recursive(ValueNone, voptVmBinding) @>
+    test <@ Set(payload).Recursive(ValueNone, voptVmBinding) @>
+
+    test <@ List.ofSeq optDispatched = [ None; Some payload ] @>
+    test <@ List.ofSeq voptDispatched = [ ValueNone; ValueSome payload ] @>
+
+
+  [<Fact>]
+  let ``TwoWayT.optobj should still map null to a missing value for a type that allows null`` () =
+    let dispatched = ResizeArray<string option>()
+    let vmBinding = initialize None dispatched.Add (Binding.TwoWayT.optobj<string> name)
+
+    test <@ isNull (get None vmBinding) @>
+    test <@ get (Some "a") vmBinding = "a" @>
+    test <@ Set(null: string).Recursive(None, vmBinding) @>
+    test <@ Set("a").Recursive(None, vmBinding) @>
+    test <@ List.ofSeq dispatched = [ None; Some "a" ] @>
