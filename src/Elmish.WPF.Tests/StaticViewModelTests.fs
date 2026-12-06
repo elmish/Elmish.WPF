@@ -201,6 +201,28 @@ module OneWay =
       test <@ vm.GetProperty = returnEven m (m + 1) @>
     }
 
+/// An F# record does not allow the null literal, but Unchecked.defaultof returns null for it.
+type Payload = { Value: int }
+
+module NullOfTypeWithoutNull =
+
+
+  type internal NullPayloadVm() =
+    inherit ViewModelBase<int, unit>({ initialModel = 0; dispatch = ignore; loggingArgs = LoggingViewModelArgs.none })
+
+    member _.Value = base.Get<Payload>() (Binding.OneWayT.id >> Binding.mapModel (fun (_: int) -> Unchecked.defaultof<Payload>))
+
+
+  [<Fact>]
+  let ``when the value is null for a type that does not allow null, should return null every time the property is retrieved`` () =
+    let vm = NullPayloadVm()
+
+    test <@ isNull (box vm.Value) @>
+    test <@ isNull (box vm.Value) @>
+    test <@ isNull (box vm.Value) @>
+
+
+
 module OneWayLazy =
 
 

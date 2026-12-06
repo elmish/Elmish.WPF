@@ -134,3 +134,66 @@ module Update =
     GenX.auto<Guid> |> check
     GenX.auto<string> |> GenX.withNull |> check
     GenX.auto<obj> |> GenX.withNull |> check
+
+
+/// An F# record does not allow the null literal, but Unchecked.defaultof returns null for it.
+type Payload = { Value: int }
+
+module NullOfTypeWithoutNull =
+
+  let private nullPayload = Unchecked.defaultof<Payload>
+
+  let private isNullPayload (payload: Payload) = isNull (box payload)
+
+  let private initialize model dispatch (binding: Binding<'model, 'msg, 't>) =
+    Initialize(LoggingViewModelArgs.none, name, noGetSelectedItemCall)
+      .Recursive(model, dispatch, (fun () -> model), binding.Data)
+      .Value
+
+  let private get model vmBinding =
+    match Get(name).Recursive(model, vmBinding) with
+    | Ok value -> value
+    | Error e -> failwith $"Get failed with {e}"
+
+
+  [<Fact>]
+  let ``unboxT should unbox null to null for a type that does not allow null`` () =
+    let binding = Binding.OneWayT.id<Payload, unit> name |> Binding.boxT |> Binding.unboxT
+    let vmBinding = initialize nullPayload ignore binding
+
+    test <@ isNullPayload (get nullPayload vmBinding) @>
+
+
+  [<Fact>]
+  let ``boxT should unbox null to null for a type that does not allow null`` () =
+    let dispatched = ResizeArray<Payload>()
+    let binding = Binding.TwoWayT.id<Payload> name |> Binding.boxT
+    let vmBinding = initialize nullPayload dispatched.Add binding
+
+    test <@ Set(box nullPayload).Recursive(nullPayload, vmBinding) @>
+    test <@ dispatched.Count = 1 && isNullPayload dispatched.[0] @>
+
+
+  [<Fact>]
+  let ``boxVm and unboxVm should get and set null for a type that does not allow null`` () =
+    let dispatched = ResizeArray<Payload>()
+    let vmBinding =
+      initialize nullPayload dispatched.Add (Binding.TwoWayT.id<Payload> name)
+      |> MapOutputType.boxVm
+      |> MapOutputType.unboxVm
+
+    test <@ isNullPayload (get nullPayload vmBinding) @>
+    test <@ Set(nullPayload).Recursive(nullPayload, vmBinding) @>
+    test <@ dispatched.Count = 1 && isNullPayload dispatched.[0] @>
+
+
+  [<Fact>]
+  let ``a one-way sequence binding should contain null items of a type that does not allow null`` () =
+    let getId (payload: Payload) = if isNullPayload payload then -1 else payload.Value
+    let binding : Binding<Payload list, unit> = Binding.oneWaySeq ((fun (items: Payload list) -> items), (=), getId) name
+    let model = [ { Value = 1 }; nullPayload; { Value = 2 } ]
+    let vmBinding = initialize model ignore binding
+
+    let items = get model vmBinding :?> System.Collections.IEnumerable
+
+    test <@ items |> Seq.cast<obj> |> Seq.map (fun item -> if isNull item then -1 else (item :?> Payload).Value) |> Seq.toList = [ 1; -1; 2 ] @>

@@ -9,6 +9,16 @@ let flip f b a = f a b
 
 let ignore2 _ _ = ()
 
+/// <summary>
+///   Like <c>unbox</c>, except that <c>null</c> is unboxed to <c>null</c> for every reference type.
+///   <c>unbox</c> throws a <c>NullReferenceException</c> for a reference type that does not have <c>null</c> as a proper value
+///   (an F# record, an F# union or an F# class without <c>AllowNullLiteral</c>),
+///   but the value of a binding can be <c>null</c> for such a type because <c>Unchecked.defaultof</c> returns <c>null</c> for it.
+///   Value types are unboxed exactly as by <c>unbox</c>.
+/// </summary>
+let inline unboxAllowingNull<'a> (x: obj) : 'a =
+  if isNull x && not typeof<'a>.IsValueType then Unchecked.defaultof<'a> else unbox<'a> x
+
 /// Deconstructs a KeyValuePair into a tuple.
 [<DebuggerStepThrough>]
 let (|Kvp|) (kvp: KeyValuePair<_,_>) =

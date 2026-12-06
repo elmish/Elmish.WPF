@@ -244,8 +244,8 @@ module BindingData =
           Set = d.Set
         }
 
-  let boxT b = MapT.recursiveCase box unbox b
-  let unboxT b = MapT.recursiveCase unbox box b
+  let boxT b = MapT.recursiveCase box unboxAllowingNull b
+  let unboxT b = MapT.recursiveCase unboxAllowingNull box b
 
   let mapModel f =
     let binaryHelper binary x m = binary x (f m)
@@ -499,7 +499,7 @@ module BindingData =
       ItemEquals = fun a1 a2 -> d.ItemEquals (inMapA a1) (inMapA a2)
     }
 
-    let boxMinorTypes d = d |> mapMinorTypes box box unbox
+    let boxMinorTypes d = d |> mapMinorTypes box box unboxAllowingNull
 
     let create itemEquals getId =
       { Get = (fun x -> upcast x)
