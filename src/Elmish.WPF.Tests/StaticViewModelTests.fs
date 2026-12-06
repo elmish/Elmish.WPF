@@ -345,3 +345,117 @@ module OneWayLazy =
 
       test <@ vm.NumPcTriggersFor vm.GetPropertyName = if not eq then 1 else 0 @>
   }
+
+
+
+module TwoWayValidate =
+
+
+  let private validate m = if m < 0 then ValueSome (string<int> m) else ValueNone
+
+  let private binding name = twoWayValidate name (fun (_: int) -> ()) (fun _ _ -> ()) validate
+
+  let private hasErrors m = validate m |> ValueOption.isSome
+
+
+  /// A view model with three validated bindings that are retrieved one after the other.
+  type internal ThreePropertiesVm(model: int) as this =
+    inherit ViewModelBase<int, unit>({ initialModel = model; dispatch = ignore; loggingArgs = LoggingViewModelArgs.none })
+
+    let events = ResizeArray<string>()
+
+    do
+      (this :> INotifyPropertyChanged).PropertyChanged.Add (fun e -> events.Add $"PropertyChanged {e.PropertyName}")
+      (this :> INotifyDataErrorInfo).ErrorsChanged.Add (fun e -> events.Add $"ErrorsChanged {e.PropertyName}")
+
+    let validated (errors: string voption) name =
+      twoWayValidate name (fun (_: int) -> ()) (fun _ _ -> ()) (fun _ -> errors) |> Binding.unboxT
+
+    member _.Events = events |> Seq.toList
+
+    member _.Invalid1 = base.Get<obj>() (validated (ValueSome "error 1"))
+    member _.Invalid2 = base.Get<obj>() (validated (ValueSome "error 2"))
+    member _.Valid = base.Get<obj>() (validated ValueNone)
+
+
+  [<Fact>]
+  let ``when the binding is retrieved for the first time, should trigger NotifyPropertyChanged on HasErrors once iff validate returns ValueSome`` () =
+    Property.check <| property {
+      let! m = GenX.auto<int>
+
+      let vm = TestVm(m, binding)
+      let _ = vm.GetProperty
+
+      test <@ vm.NumPcTriggersFor "HasErrors" = if hasErrors m then 1 else 0 @>
+    }
+
+
+  [<Fact>]
+  let ``when the binding is retrieved for the first time, should trigger ErrorsChanged once iff validate returns ValueSome`` () =
+    Property.check <| property {
+      let! m = GenX.auto<int>
+
+      let vm = TestVm(m, binding)
+      let _ = vm.GetProperty
+
+      test <@ vm.NumEcTriggersFor vm.GetPropertyName = if hasErrors m then 1 else 0 @>
+    }
+
+
+  [<Fact>]
+  let ``when the binding is retrieved for the first time, HasErrors should already return the new value when NotifyPropertyChanged on HasErrors is triggered`` () =
+    Property.check <| property {
+      let! m = GenX.auto<int>
+
+      let vm = TestVm(m, binding)
+      let seen = ResizeArray<bool>()
+      (vm :> INotifyPropertyChanged).PropertyChanged.Add (fun e ->
+        if e.PropertyName = "HasErrors" then seen.Add (vm :> INotifyDataErrorInfo).HasErrors
+      )
+      let _ = vm.GetProperty
+
+      test <@ seen |> Seq.toList = if hasErrors m then [ true ] else [] @>
+    }
+
+
+  [<Fact>]
+  let ``when the binding is retrieved again, should not trigger NotifyPropertyChanged on HasErrors or ErrorsChanged`` () =
+    Property.check <| property {
+      let! m = GenX.auto<int>
+
+      let vm = TestVm(m, binding)
+      let _ = vm.GetProperty
+      let numPcTriggers = vm.NumPcTriggersFor "HasErrors"
+      let numEcTriggers = vm.NumEcTriggersFor vm.GetPropertyName
+      let _ = vm.GetProperty
+      let _ = vm.GetProperty
+
+      test <@ vm.NumPcTriggersFor "HasErrors" = numPcTriggers @>
+      test <@ vm.NumEcTriggersFor vm.GetPropertyName = numEcTriggers @>
+    }
+
+
+  [<Fact>]
+  let ``when bindings are retrieved, should trigger NotifyPropertyChanged on HasErrors only when it changes and ErrorsChanged only for bindings with errors`` () =
+    let vm = ThreePropertiesVm 0
+
+    let _ = vm.Invalid1
+    let _ = vm.Invalid2
+    let _ = vm.Valid
+
+    test <@ vm.Events = [ "PropertyChanged HasErrors"; "ErrorsChanged Invalid1"; "ErrorsChanged Invalid2" ] @>
+
+
+  [<Fact>]
+  let ``when model is updated, should trigger NotifyPropertyChanged on HasErrors iff the value returned by validate changes between ValueSome and ValueNone`` () =
+    Property.check <| property {
+      let! m1 = GenX.auto<int>
+      let! m2 = GenX.auto<int>
+
+      let vm = TestVm(m1, binding)
+      let _ = vm.GetProperty
+      let numPcTriggers = vm.NumPcTriggersFor "HasErrors"
+      vm.UpdateModel m2
+
+      test <@ vm.NumPcTriggersFor "HasErrors" - numPcTriggers = if hasErrors m1 = hasErrors m2 then 0 else 1 @>
+    }

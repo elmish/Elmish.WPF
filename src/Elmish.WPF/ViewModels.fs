@@ -271,10 +271,22 @@ type [<AllowNullLiteral>] ViewModelBase<'model, 'msg>(args: ViewModelArgs<'model
                 FirstValidationErrors().Recursive(vmBinding)
                 |> Option.map (fun errorList -> helper.ValidationErrors.Add (name, errorList))
                 |> Option.defaultValue helper.ValidationErrors
+              let prevHasErrors = (helper :> INotifyDataErrorInfo).HasErrors
               helper <-
                 { helper with
                     Bindings = newBindings
                     ValidationErrors = newValidationErrors }
+              // The errors of a binding are unknown until it is registered by its first retrieval,
+              // so that is when a change to HasErrors and the errors of the binding itself must be announced.
+              let hasErrors = (helper :> INotifyDataErrorInfo).HasErrors
+              let bindingHasErrors =
+                newValidationErrors
+                |> Map.tryFind name
+                |> Option.exists (fun errors -> not errors.Value.IsEmpty)
+              ViewModelHelper.raiseEvents
+                [ if prevHasErrors <> hasErrors then PropertyChanged "HasErrors"
+                  if bindingHasErrors then ErrorsChanged name ]
+                helper
               return vmBinding
           }
           return Get(nameChain).Recursive(helper.Model, vmBinding)
@@ -321,8 +333,10 @@ type [<AllowNullLiteral>] ViewModelBase<'model, 'msg>(args: ViewModelArgs<'model
     member _.CurrentModel = helper.Model
 
     member _.UpdateModel(newModel: 'model) =
+      let prevHasErrors = (helper :> INotifyDataErrorInfo).HasErrors
       let eventsToRaise = ViewModelHelper.getEventsToRaise newModel helper
       helper <- { helper with Model = newModel }
+      let eventsToRaise = if prevHasErrors = (helper :> INotifyDataErrorInfo).HasErrors then eventsToRaise else (PropertyChanged "HasErrors") :: eventsToRaise
       ViewModelHelper.raiseEvents eventsToRaise helper
 
   interface INotifyPropertyChanged with
