@@ -1,7 +1,9 @@
 module internal Elmish.WPF.BindingVmHelpers
 
 open System
+open System.Collections.Specialized
 open System.Windows
+open System.Windows.Threading
 open Microsoft.Extensions.Logging
 
 open Elmish
@@ -100,6 +102,23 @@ type OneWaySeqBinding<'model, 'a, 'aCollection, 'id when 'id : equality> = {
   Values: CollectionTarget<'a, 'aCollection>
 }
 
+type TwoWaySeqBinding<'model, 'msg, 'a, 'aCollection, 'id when 'id : equality> =
+  { TwoWaySeqData: TwoWaySeqData<'model, 'msg, 'a, 'aCollection, 'id>
+    Values: CollectionTarget<'a, 'aCollection>
+    /// True while the collection is being made equal to the model, so that these changes are not mistaken for changes made by the view.
+    /// A reference cell because the binding is copied when its output type is mapped.
+    IsMerging: bool ref
+    /// True while the update function handles a change made by the view,
+    /// so that the update of the model that it causes does not modify the collection that is still notifying.
+    IsNotifying: bool ref }
+
+  member b.Merge(model: 'model) =
+    b.IsMerging.Value <- true
+    try
+      b.TwoWaySeqData.Merge(b.Values, model)
+    finally
+      b.IsMerging.Value <- false
+
 type TwoWayBinding<'model, 'a> = {
   Get: 'model -> 'a
   Set: 'a -> 'model -> unit
@@ -165,6 +184,7 @@ type BaseVmBinding<'model, 'msg, 't> =
   | OneWay of OneWayBinding<'model, 't>
   | OneWayToSource of OneWayToSourceBinding<'model, 't>
   | OneWaySeq of OneWaySeqBinding<'model, obj, 't, obj>
+  | TwoWaySeq of TwoWaySeqBinding<'model, 'msg, obj, 't, obj>
   | TwoWay of TwoWayBinding<'model, 't>
   | Cmd of cmd: Command
   | SubModel of SubModelBinding<'model, 'msg, obj, obj, 't>
@@ -228,6 +248,16 @@ module internal MapOutputType =
           GetId = b.OneWaySeqData.GetId
           ItemEquals = b.OneWaySeqData.ItemEquals }
         Values = b.Values |> CollectionTarget.mapCollection fOut }
+    | TwoWaySeq b -> TwoWaySeq {
+        TwoWaySeqData = {
+          Get = b.TwoWaySeqData.Get
+          CreateCollection = b.TwoWaySeqData.CreateCollection >> CollectionTarget.mapCollection fOut
+          GetId = b.TwoWaySeqData.GetId
+          ItemEquals = b.TwoWaySeqData.ItemEquals
+          Update = b.TwoWaySeqData.Update }
+        Values = b.Values |> CollectionTarget.mapCollection fOut
+        IsMerging = b.IsMerging
+        IsNotifying = b.IsNotifying }
     | SubModel b -> SubModel {
         SubModelData = {
           GetModel = b.SubModelData.GetModel
@@ -396,6 +426,36 @@ type Initialize<'t>
           { OneWaySeqData = d |> BindingData.OneWaySeq.measureFunctions measure measure measure2
             Values = d.CreateCollection (initialModel |> d.Get) }
           |> OneWaySeq
+          |> Some
+      | TwoWaySeqData d ->
+          let d = d |> BindingData.TwoWaySeq.measureFunctions measure measure measure2 measure2
+          let b =
+            { TwoWaySeqData = d
+              Values = d.CreateCollection (initialModel |> d.Get)
+              IsMerging = ref false
+              IsNotifying = ref false }
+          let merge () =
+            try
+              b.Merge (getCurrentModel ())
+            with ex ->
+              log.LogError(ex, "[{BindingNameChain}] Unable to make the collection of the binding {BindingName} equal to the model", nameChain, name)
+          let onChanged (args: NotifyCollectionChangedEventArgs) =
+            if not b.IsMerging.Value then // a change made by the view
+              b.IsNotifying.Value <- true
+              try
+                d.Update args (getCurrentModel ()) |> dispatch
+              finally
+                b.IsNotifying.Value <- false
+              (*
+               * The model may not match the collection now,
+               * for example if the update function rejected or adjusted the change.
+               * A collection with more than one handler throws if it is modified while it is notifying,
+               * so queue the merge to run after the notification has finished.
+               *)
+              Dispatcher.CurrentDispatcher.InvokeAsync(merge) |> ignore
+          (box (b.Values.GetCollection ()) :?> INotifyCollectionChanged).CollectionChanged.Add onChanged
+          b
+          |> TwoWaySeq
           |> Some
       | TwoWayData d ->
           let d = d |> BindingData.TwoWay.measureFunctions measure measure
@@ -584,6 +644,12 @@ type Update<'t>
       | OneWaySeq b ->
           b.OneWaySeqData.Merge(b.Values, newModel)
           []
+      | TwoWaySeq b ->
+          // While a change made by the view is being handled, the collection is notifying and must not be modified.
+          // It is made equal to the model once the notification has finished.
+          if not b.IsNotifying.Value then
+            b.Merge newModel
+          []
       | Cmd cmd -> cmd |> CanExecuteChanged |> List.singleton
       | SubModel b ->
         let d = b.SubModelData
@@ -748,6 +814,7 @@ type Get<'t>(nameChain: string) =
     | TwoWay b -> b.Get model |> Ok
     | OneWayToSource _ -> GetError.OneWayToSource |> Error
     | OneWaySeq { Values = vals } -> vals.GetCollection () |> Ok
+    | TwoWaySeq { Values = vals } -> vals.GetCollection () |> Ok
     | Cmd cmd -> cmd |> unbox |> Ok
     | SubModel { GetVm = getvm } -> getvm() |> ValueOption.toNull |> Result.mapError GetError.ToNullError
     | SubModelWin { GetVmWinState = getvm } ->
@@ -805,6 +872,7 @@ type Set<'t>(value: 't) =
         true
     | OneWay _
     | OneWaySeq _
+    | TwoWaySeq _
     | Cmd _
     | SubModel _
     | SubModelWin _

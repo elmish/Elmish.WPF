@@ -23,6 +23,7 @@ Table of contents
   + [Other bindings](#other-bindings)
     - [`subModelSelectedItem`](#submodelselecteditem)
     - [`oneWaySeq`](#onewayseq)
+    - [`twoWaySeq`](#twowayseq)
   + [Lazy bindings](#lazy-bindings)
 * [Modifying bindings](#modifying-bindings)
   + [Lazy updating](#lazy-updating)
@@ -353,7 +354,7 @@ Finally, in the “level 3” overload that allows you to transform the model us
 
 ### Other bindings
 
-There are two special bindings not yet covered.
+There are three special bindings not yet covered.
 
 #### `subModelSelectedItem`
 
@@ -393,6 +394,40 @@ The `oneWaySeq` binding has the following parameters:
 If the values are not simple (e.g. not strings or numbers), then you can instead use `subModelSeq` to set up separate bindings for each item. And if the values are not distinct (i.e., can not be uniquely identified in the collection), then Elmish.WPF won’t be able to track which items are moved, and you can’t use this optimization.
 
 Note that you can always use `subModelSeq` instead of `oneWaySeq` (the opposite is not true.) The `oneWaySeq` binding is slightly simpler than `subModelSeq` if the elements are simple values that can be bound to directly.
+
+#### `twoWaySeq`
+
+Some controls change the collection that they are bound to, for example a `DataGrid` in which the user adds and removes rows. With `oneWaySeq`, Elmish.WPF does not notice such a change, and the next update of the model may silently undo it.
+
+The `twoWaySeq` binding is a `oneWaySeq` binding that reports each change made by the view. It has the same parameters and one more:
+
+- `get: 'model -> #seq<'a>`, to retrieve the collection
+- `itemEquals: 'a -> 'a -> bool`, to determine whether an item has changed
+- `getId: 'a -> 'id`, to track which items are added, removed, re-ordered, and changed
+- `update: NotifyCollectionChangedEventArgs -> 'model -> 'msg`, where you return the message to dispatch for a change made by the view (the `'model` parameter can be left out)
+
+The `NotifyCollectionChangedEventArgs` describes the change in the usual way (`Action`, `NewItems`, `NewStartingIndex`, `OldItems` and `OldStartingIndex`), and its items are the items of the collection, so of type `'a`. For example, this lets the user remove books from a `DataGrid` and ignores every other change:
+
+```F#
+type Msg =
+  | BooksChanged of NotifyCollectionChangedEventArgs
+
+let bindings : Binding<Model, Msg> list =
+  [ "Books" |> Binding.twoWaySeq ((fun (m: Model) -> m.Books), (=), (fun (b: Book) -> b.Id), BooksChanged) ]
+
+let update msg m =
+  match msg with
+  | BooksChanged args when args.Action = NotifyCollectionChangedAction.Remove ->
+      let removed = args.OldItems |> Seq.cast<Book> |> Seq.map (fun b -> b.Id) |> Set.ofSeq
+      { m with Books = m.Books |> List.filter (fun b -> not (removed.Contains b.Id)) }
+  | BooksChanged _ -> m
+```
+
+The model stays the source of truth. Elmish.WPF does not apply a change made by the view to the model on its own. Once the message has been handled, it makes the collection equal to the sequence in the model, so a change that the model does not accept, or accepts in another form, is undone or adjusted in the view. This happens after the `CollectionChanged` event of the change has finished, because a collection must not be modified while it raises that event. The IDs must be unique, because they are what brings the collection and the model in line.
+
+A `DataGrid` adds the item for a new row to the collection as soon as the user starts the row, before the user has filled it in. If `update` handles that change, it should keep the item that the grid added (for example by giving it its ID in place) and not replace it with another instance. The grid goes on editing the item that it added, and that item would no longer be in the collection.
+
+The lazy version is `twoWaySeqLazy`, which has the parameters `equals` and `map` as `oneWaySeqLazy`. In a statically-typed view model, use `Binding.TwoWaySeqT.id`, whose message is the `NotifyCollectionChangedEventArgs` (see [Typed Bindings](#typed-bindings)).
 
 ### Lazy bindings
 

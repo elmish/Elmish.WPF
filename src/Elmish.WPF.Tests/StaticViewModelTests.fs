@@ -81,6 +81,30 @@ type internal TestVm<'model, 'msg, 'B1>(model, binding: string -> Binding<'model
 
 
 
+type internal TwoWaySeqTModel = { Items: int list; Other: string }
+
+/// A view model with a strongly-typed TwoWaySeqT binding, whose message depends on the whole model
+type internal TwoWaySeqTVm(model: TwoWaySeqTModel) as this =
+  inherit ViewModelBase<TwoWaySeqTModel, NotifyCollectionChangedAction * TwoWaySeqTModel>({ initialModel = model; dispatch = (fun x -> this.Dispatch x); loggingArgs = LoggingViewModelArgs.none })
+
+  let dispatchMsgs = ResizeArray<NotifyCollectionChangedAction * TwoWaySeqTModel> ()
+
+  member _.UpdateModel(m) = IViewModel.updateModel(this, m)
+
+  member _.Items : ObservableCollection<int> =
+    base.Get() (
+      Binding.TwoWaySeqT.id (=) id
+      >> Binding.mapModel (fun (m: TwoWaySeqTModel) -> m.Items)
+      >> Binding.mapMsgWithModel (fun (args: NotifyCollectionChangedEventArgs) m -> args.Action, m))
+
+  member private __.Dispatch x =
+    dispatchMsgs.Add x
+
+  member __.Dispatches =
+    dispatchMsgs |> Seq.toList
+
+
+
 [<AutoOpen>]
 module Helpers =
 
@@ -345,3 +369,89 @@ module OneWayLazy =
 
       test <@ vm.NumPcTriggersFor vm.GetPropertyName = if not eq then 1 else 0 @>
   }
+
+
+module TwoWaySeq =
+
+
+  let private binding name : Binding<int list, NotifyCollectionChangedAction> =
+    name |> Binding.twoWaySeq(id, (=), id, (fun (args: NotifyCollectionChangedEventArgs) -> args.Action))
+
+
+  [<Fact>]
+  let ``when the view adds an item, should dispatch the message from update`` () =
+    Property.check <| property {
+      let! m = Gen.int32 (Range.constant 0 1000) |> Gen.list (Range.constant 0 20) |> Gen.map List.distinct
+      let! x = Gen.int32 (Range.constant 1001 2000)
+
+      let vm = TestVm<int list, NotifyCollectionChangedAction, ObservableCollection<int>>(m, binding)
+      vm.GetProperty.Add x
+
+      test <@ vm.Dispatches = [ NotifyCollectionChangedAction.Add ] @>
+    }
+
+
+  [<Fact>]
+  let ``when the model is updated, should not dispatch and the collection should follow the model`` () =
+    Property.check <| property {
+      let! m1 = Gen.int32 (Range.constant 0 1000) |> Gen.list (Range.constant 0 20) |> Gen.map List.distinct
+      let! m2 = Gen.int32 (Range.constant 0 1000) |> Gen.list (Range.constant 0 20) |> Gen.map List.distinct
+
+      let vm = TestVm<int list, NotifyCollectionChangedAction, ObservableCollection<int>>(m1, binding)
+      let items = vm.GetProperty
+
+      vm.UpdateModel m2
+
+      test <@ vm.Dispatches = [] @>
+      test <@ Seq.toList items = m2 @>
+    }
+
+
+  [<Fact>]
+  let ``when the view changes the collection of a strongly-typed binding, should dispatch the message from update`` () =
+    Property.check <| property {
+      let! items = Gen.int32 (Range.constant 0 1000) |> Gen.list (Range.constant 0 20) |> Gen.map List.distinct
+      let! x = Gen.int32 (Range.constant 1001 2000)
+
+      let m = { Items = items; Other = "" }
+      let vm = TwoWaySeqTVm(m)
+      vm.Items.Add x
+
+      test <@ vm.Dispatches = [ NotifyCollectionChangedAction.Add, m ] @>
+    }
+
+
+  [<Fact>]
+  let ``when the view changes the collection of a strongly-typed binding after the model was updated, update should receive the current model`` () =
+    Property.check <| property {
+      let! items1 = Gen.int32 (Range.constant 0 1000) |> Gen.list (Range.constant 0 20) |> Gen.map List.distinct
+      let! items2 = Gen.int32 (Range.constant 0 1000) |> Gen.list (Range.constant 0 20) |> Gen.map List.distinct
+      let! other = Gen.alphaNum |> Gen.string (Range.constant 1 5)
+      let! x = Gen.int32 (Range.constant 1001 2000)
+
+      let m1 = { Items = items1; Other = "" }
+      let m2 = { Items = items2; Other = other }
+      let vm = TwoWaySeqTVm(m1)
+      let items = vm.Items
+
+      vm.UpdateModel m2
+      items.Add x
+
+      test <@ vm.Dispatches = [ NotifyCollectionChangedAction.Add, m2 ] @>
+    }
+
+
+  [<Fact>]
+  let ``when the model is updated, the collection of a strongly-typed binding should follow the model and not dispatch`` () =
+    Property.check <| property {
+      let! items1 = Gen.int32 (Range.constant 0 1000) |> Gen.list (Range.constant 0 20) |> Gen.map List.distinct
+      let! items2 = Gen.int32 (Range.constant 0 1000) |> Gen.list (Range.constant 0 20) |> Gen.map List.distinct
+
+      let vm = TwoWaySeqTVm({ Items = items1; Other = "" })
+      let items = vm.Items
+
+      vm.UpdateModel { Items = items2; Other = "" }
+
+      test <@ vm.Dispatches = [] @>
+      test <@ Seq.toList items = items2 @>
+    }

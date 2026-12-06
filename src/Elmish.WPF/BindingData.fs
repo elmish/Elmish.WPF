@@ -2,6 +2,7 @@
 module internal Elmish.WPF.BindingData
 
 open System.Collections.ObjectModel
+open System.Collections.Specialized
 open System.Windows
 open System.Windows.Input
 
@@ -31,6 +32,22 @@ type OneWaySeqData<'model, 'a, 'aCollection, 'id when 'id : equality> =
     CreateCollection: 'a seq -> CollectionTarget<'a, 'aCollection>
     GetId: 'a -> 'id
     ItemEquals: 'a -> 'a -> bool }
+
+  member d.Merge(values: CollectionTarget<'a, 'aCollection>, newModel: 'model) =
+    let create v _ = v
+    let update oldVal newVal oldIdx =
+      if not (d.ItemEquals newVal oldVal) then
+        values.SetAt (oldIdx, newVal)
+    let newVals = newModel |> d.Get |> Seq.toArray
+    Merge.keyed d.GetId d.GetId create update values newVals
+
+
+type TwoWaySeqData<'model, 'msg, 'a, 'aCollection, 'id when 'id : equality> =
+  { Get: 'model -> 'a seq
+    CreateCollection: 'a seq -> CollectionTarget<'a, 'aCollection>
+    GetId: 'a -> 'id
+    ItemEquals: 'a -> 'a -> bool
+    Update: NotifyCollectionChangedEventArgs -> 'model -> 'msg }
 
   member d.Merge(values: CollectionTarget<'a, 'aCollection>, newModel: 'model) =
     let create v _ = v
@@ -140,6 +157,7 @@ and BaseBindingData<'model, 'msg, 't> =
   | OneWayData of OneWayData<'model, 't>
   | OneWayToSourceData of OneWayToSourceData<'model, 'msg, 't>
   | OneWaySeqData of OneWaySeqData<'model, obj, 't, obj>
+  | TwoWaySeqData of TwoWaySeqData<'model, 'msg, obj, 't, obj>
   | TwoWayData of TwoWayData<'model, 'msg, 't>
   | CmdData of CmdData<'model, 'msg>
   | SubModelData of SubModelData<'model, 'msg, obj, obj, 't>
@@ -175,6 +193,13 @@ module BindingData =
           CreateCollection = d.CreateCollection >> CollectionTarget.mapCollection fOut
           GetId = d.GetId
           ItemEquals = d.ItemEquals
+        }
+      | TwoWaySeqData d -> TwoWaySeqData {
+          Get = d.Get
+          CreateCollection = d.CreateCollection >> CollectionTarget.mapCollection fOut
+          GetId = d.GetId
+          ItemEquals = d.ItemEquals
+          Update = d.Update
         }
       | TwoWayData d -> TwoWayData {
           Get = d.Get >> fOut
@@ -262,6 +287,13 @@ module BindingData =
           GetId = d.GetId
           ItemEquals = d.ItemEquals
         }
+      | TwoWaySeqData d -> TwoWaySeqData {
+          Get = f >> d.Get
+          CreateCollection = d.CreateCollection
+          GetId = d.GetId
+          ItemEquals = d.ItemEquals
+          Update = binaryHelper d.Update
+        }
       | TwoWayData d -> TwoWayData {
           Get = f >> d.Get
           Set = binaryHelper d.Set
@@ -335,6 +367,13 @@ module BindingData =
           Set = fun v m -> f (d.Set v m) m
         }
       | OneWaySeqData d -> d |> OneWaySeqData
+      | TwoWaySeqData d -> TwoWaySeqData {
+          Get = d.Get
+          CreateCollection = d.CreateCollection
+          GetId = d.GetId
+          ItemEquals = d.ItemEquals
+          Update = fun args m -> f (d.Update args m) m
+        }
       | TwoWayData d -> TwoWayData {
           Get = d.Get
           Set = fun v m -> f (d.Set v m) m
@@ -527,6 +566,55 @@ module BindingData =
         (mGet "get")
         (mGetId "getId")
         (mItemEquals "itemEquals")
+
+
+  module TwoWaySeq =
+
+    let mapMinorTypes
+        (outMapA: 'a -> 'a0)
+        (outMapId: 'id -> 'id0)
+        (inMapA: 'a0 -> 'a)
+        (d: TwoWaySeqData<'model, 'msg, 'a, 'aCollection, 'id>) = {
+      Get = d.Get >> Seq.map outMapA
+      CreateCollection = Seq.map inMapA >> d.CreateCollection >> CollectionTarget.mapA outMapA inMapA
+      GetId = inMapA >> d.GetId >> outMapId
+      ItemEquals = fun a1 a2 -> d.ItemEquals (inMapA a1) (inMapA a2)
+      Update = d.Update
+    }
+
+    let boxMinorTypes d = d |> mapMinorTypes box box unbox
+
+    let create itemEquals getId =
+      { Get = (fun x -> upcast x)
+        CreateCollection = ObservableCollection >> CollectionTarget.create
+        GetId = getId
+        ItemEquals = itemEquals
+        Update = Func2.id1 }
+      |> boxMinorTypes
+      |> TwoWaySeqData
+      |> BaseBindingData
+
+    let private mapFunctions
+        mGet
+        mGetId
+        mItemEquals
+        mUpdate
+        (d: TwoWaySeqData<'model, 'msg, 'a, 'aCollection, 'id>) =
+      { d with Get = mGet d.Get
+               GetId = mGetId d.GetId
+               ItemEquals = mItemEquals d.ItemEquals
+               Update = mUpdate d.Update }
+
+    let measureFunctions
+        mGet
+        mGetId
+        mItemEquals
+        mUpdate =
+      mapFunctions
+        (mGet "get")
+        (mGetId "getId")
+        (mItemEquals "itemEquals")
+        (mUpdate "update")
 
 
   module TwoWay =
