@@ -24,6 +24,7 @@ Table of contents
     - [`subModelSelectedItem`](#submodelselecteditem)
     - [`oneWaySeq`](#onewayseq)
   + [Lazy bindings](#lazy-bindings)
+  + [Bindings as properties of a class](#bindings-as-properties-of-a-class)
 * [Modifying bindings](#modifying-bindings)
   + [Lazy updating](#lazy-updating)
   + [Caching](#caching)
@@ -399,6 +400,22 @@ Note that you can always use `subModelSeq` instead of `oneWaySeq` (the opposite 
 You may find yourself doing potentially expensive work in one-way bindings. To facilitate simple optimization in these cases, Elmish.WPF provides the bindings `oneWayLazy`, `oneWayOptLazy`, and `oneWaySeqLazy`, which add [lazy updating](#lazy-updating) and [caching](#caching). These have two extra parameters: `equals` and `map`.
 
 As with the non-lazy bindings, the initial `get` function is called. For the lazy bindings, this should be cheap; it should basically just return what you need from from the model (e.g. a single item or a tuple or record with multiple items). Lazy updating is evaluated based on the value from `get`. Only if the binding updates is the output of `get` passed to `map`, which may be expensive.
+
+### Bindings as properties of a class
+
+Instead of writing the name of each binding as a string, the bindings can be declared as read-only properties of a class that inherits from `BindingBuilder<'model, 'msg>`. The `GetBindings` method returns the bindings of all public read-only instance properties whose type is `Binding<'model, 'msg>` or `string -> Binding<'model, 'msg>`, which is what `Binding.oneWay`, `Binding.cmd` and the others return before the name is applied. A binding of the second type is created with the name of its property, so the view binds to the name of the property. Other members are ignored.
+
+```fsharp
+type CounterBindings() =
+  inherit BindingBuilder<Model, Msg>()
+
+  member _.Count : string -> Binding<Model, Msg> = Binding.oneWay (fun m -> m.Count)
+  member _.Increment : string -> Binding<Model, Msg> = Binding.cmd Increment
+
+let program = WpfProgram.mkProgram init update (fun () -> CounterBindings().GetBindings())
+```
+
+The type of each property must be written out because a property cannot be generic. The class must be public: F# compiles the members of an internal class as internal, and they are not found.
 
 Modifying bindings
 ------------------
