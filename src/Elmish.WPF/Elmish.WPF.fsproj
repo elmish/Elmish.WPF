@@ -51,6 +51,7 @@
     <Compile Include="BindingVmHelpers.fs" />
     <Compile Include="ViewModels.fs" />
     <Compile Include="Binding.fs" />
+    <Compile Include="BindingBuilder.fs" />
     <Compile Include="ViewModelModule.fs" />
     <Compile Include="WpfProgram.fs" />
   </ItemGroup>

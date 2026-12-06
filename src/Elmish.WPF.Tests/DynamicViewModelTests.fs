@@ -1648,3 +1648,42 @@ module AlterMsgStream =
     vm.Set name ()
 
     test <@ 1 = alteration.Count @>
+
+
+
+module BindingBuilder =
+
+
+  type TestBindings () =
+    inherit BindingBuilder<int, string> ()
+
+    member _.Value : string -> Binding<int, string> = Binding.oneWay id
+    member _.Doubled : string -> Binding<int, string> = Binding.oneWay (fun m -> m * 2)
+    member _.Named : Binding<int, string> = Binding.oneWay (fun (m: int) -> string m) "Renamed"
+    member val Writable : string -> Binding<int, string> = Binding.oneWay id with get, set
+    member _.NotABinding = 42
+    member _.Method () : string -> Binding<int, string> = Binding.oneWay id
+    static member Static : string -> Binding<int, string> = Binding.oneWay id
+
+
+  [<Fact>]
+  let ``GetBindings should return a binding for each read-only property of a binding type, named after the property`` () =
+    let names =
+      TestBindings().GetBindings ()
+      |> List.map (fun b -> b.Name)
+      |> List.sort
+
+    test <@ names = [ "Doubled"; "Renamed"; "Value" ] @>
+
+
+  [<Fact>]
+  let ``a view model created from the result of GetBindings should return the value of each binding`` () =
+    Property.check <| property {
+      let! m = GenX.auto<int>
+
+      let vm = TestVm(m, TestBindings().GetBindings ())
+
+      test <@ vm.Get "Value" = m @>
+      test <@ vm.Get "Doubled" = m * 2 @>
+      test <@ vm.Get "Renamed" = string m @>
+    }
