@@ -499,6 +499,8 @@ type [<AllowNullLiteral>] CounterViewModel (args) =
   member _.Reset = base.Get() (Binding.CmdT.set Counter.canReset Counter.Reset)
 ```
 
+A binding that already has a name, for example `Binding.OneWayT.id "StepSize"`, can be passed to `base.Get(binding)` and `base.Set(value, binding)` instead of being created from the name of the property. The binding is registered under its own name. `base.NotifyPropertyChanged "Name"` raises `PropertyChanged` for a property whose value does not come from a binding, for example one that is computed from other properties.
+
 ### Typed Bindings
 
 When creating a list of bindings, the output type of each property must be boxed (to `obj`) in order to insert them into the same list. With individually declared bindings on a class member, this restriction is lifted. Therefore we have a set of bindings (denoted with the `T` suffix on the function or the containing module) that do not box the output type.
