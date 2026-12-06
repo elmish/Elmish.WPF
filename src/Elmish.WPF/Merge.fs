@@ -88,6 +88,8 @@ module Merge =
       idx <- idx - 1
 
 
+  /// Makes the target equal to the source. The function update is called for each item that is in both of them,
+  /// with the index at which the target item is when update is called, so that update can replace it.
   let keyed
       (getSourceId: 's -> 'id)
       (getTargetId: 't -> 'id)
@@ -164,7 +166,7 @@ module Merge =
         | Some (_, _, false), Some (nextTarget, _, true) -> // remove
             recordRemoval curTargetIdx curTarget curTargetId
 
-            update nextTarget curSource curTargetIdx
+            update nextTarget curSource (curTargetIdx + 1) // the current target is removed later, so the next one is still at the next index
 
             curSourceIdx <- curSourceIdx + 1
             curTargetIdx <- curTargetIdx + 2
@@ -172,7 +174,7 @@ module Merge =
         | Some (nextSource, _, true), Some (_, _, false) -> // add
             recordAddition curSourceIdx curSource curSourceId
 
-            update curTarget nextSource (curTargetIdx + 1)
+            update curTarget nextSource curTargetIdx // the current source is added later, so the current target is still at the current index
 
             curSourceIdx <- curSourceIdx + 2
             curTargetIdx <- curTargetIdx + 1

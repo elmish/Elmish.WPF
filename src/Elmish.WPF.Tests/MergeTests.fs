@@ -282,3 +282,69 @@ let ``starting with two TestClass instances, when merging after updating the las
     let actual = mTarget
     test <@ actual.Value.Id = tc2.Id @>
   }
+
+
+/// Generates an item as a pair of an ID and a value.
+/// There are few IDs and few values, so two lists often contain items with the same ID and sometimes with the same value.
+let private genItem = gen {
+  let! id = Gen.int32 (Range.constant 0 7)
+  let! value = Gen.int32 (Range.constant 0 2)
+  return id, value
+}
+
+let private genItems = genItem |> Gen.list (Range.constant 0 8) |> Gen.map (List.distinctBy fst)
+
+[<Fact>]
+let ``starting with random items, when merging random items, should call update with the index at which the target item is`` () =
+  Property.check <| property {
+    let! list1 = genItems
+    let! list2 = genItems
+
+    let observableCollection = ObservableCollection<_> list1
+    let calls = ResizeArray<_> ()
+    let update targetItem sourceItem index =
+      let isAtIndex = index >= 0 && index < observableCollection.Count && observableCollection.[index] = targetItem
+      if not isAtIndex then calls.Add ((targetItem, sourceItem, index))
+
+    merge fst fst createAsId update (observableCollection |> CollectionTarget.create) (list2 |> List.toArray)
+
+    let misplaced = calls |> Seq.toList
+    test <@ misplaced = [] @>
+  }
+
+let private oneWaySeqData : OneWaySeqData<(int * int) list, int * int, ObservableCollection<int * int>, int> =
+  { Get = Seq.ofList
+    CreateCollection = ObservableCollection >> CollectionTarget.create
+    GetId = fst
+    ItemEquals = (=) }
+
+[<Fact>]
+let ``starting with random items, when merging random items with changed values, should contain the merged items`` () =
+  Property.check <| property {
+    let! list1 = genItems
+    let! list2 = genItems
+
+    let values = oneWaySeqData.CreateCollection list1
+
+    oneWaySeqData.Merge (values, list2)
+
+    testObservableCollectionContainsDataInArray (values.GetCollection ()) (list2 |> List.toArray)
+  }
+
+[<Fact>]
+let ``starting with one item, when merging a changed item after an addition before it, should contain the merged items`` () =
+  let values = oneWaySeqData.CreateCollection [ 0, 0 ]
+  let list2 = [ 1, 0; 0, 1 ]
+
+  oneWaySeqData.Merge (values, list2)
+
+  testObservableCollectionContainsDataInArray (values.GetCollection ()) (list2 |> List.toArray)
+
+[<Fact>]
+let ``starting with two items, when merging a changed item after a removal before it, should contain the merged items`` () =
+  let values = oneWaySeqData.CreateCollection [ 0, 0; 1, 0 ]
+  let list2 = [ 1, 1 ]
+
+  oneWaySeqData.Merge (values, list2)
+
+  testObservableCollectionContainsDataInArray (values.GetCollection ()) (list2 |> List.toArray)
