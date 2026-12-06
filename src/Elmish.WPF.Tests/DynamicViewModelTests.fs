@@ -1108,6 +1108,36 @@ module CmdParam =
     }
 
 
+  [<Fact>]
+  let ``when model is updated, should log the name of the binding whose CanExecuteChanged is raised`` () =
+    Property.check <| property {
+      let! name = GenX.auto<string>
+      let! m1 = GenX.auto<int>
+      let! m2 = GenX.auto<int>
+
+      let messages = ResizeArray<string>()
+      let loggingArgs =
+        { LoggingViewModelArgs.none
+          with
+            log =
+              { new Microsoft.Extensions.Logging.ILogger
+                with
+                  member _.BeginScope _ = { new IDisposable with member _.Dispose() = () }
+                  member _.IsEnabled _ = true
+                  member _.Log (_, _, state, ex, formatter) = messages.Add (formatter.Invoke(state, ex)) } }
+
+      let exec (p: string) m = if p.Length + m < 0 then ValueNone else ValueSome (string m + p)
+      let canExec (p: string) m = p.Length + m < 0
+
+      let binding = cmdParam name exec canExec false
+      let vm = DynamicViewModel(ViewModelArgs.create m1 ignore "main" loggingArgs, [ binding ])
+
+      IViewModel.updateModel (vm, m2)
+
+      test <@ messages |> Seq.contains (sprintf "[main] CanExecuteChanged %s" name) @>
+    }
+
+
 
 module SubModel =
 

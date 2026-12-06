@@ -10,7 +10,7 @@ open Elmish
 type UpdateData =
   | ErrorsChanged of string
   | PropertyChanged of string
-  | CanExecuteChanged of Command
+  | CanExecuteChanged of Name: string * Command: Command
 
 module UpdateData =
   let isPropertyChanged = function PropertyChanged _ -> true | _ -> false
@@ -584,7 +584,7 @@ type Update<'t>
       | OneWaySeq b ->
           b.OneWaySeqData.Merge(b.Values, newModel)
           []
-      | Cmd cmd -> cmd |> CanExecuteChanged |> List.singleton
+      | Cmd cmd -> [ CanExecuteChanged (name, cmd) ]
       | SubModel b ->
         let d = b.SubModelData
         match b.GetVm (), d.GetModel newModel with
