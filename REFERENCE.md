@@ -34,6 +34,7 @@ Table of contents
   + [Inherit from `ViewModelBase<'model, 'msg>`](#inherit-from-viewmodelbasemodel-msg)
   + [Typed Bindings](#typed-bindings)
     - [Typed One-way Bindings](#typed-one-way-bindings)
+    - [Typed Command Bindings with a CommandParameter](#typed-command-bindings-with-a-commandparameter)
     - [Typed SubModel Bindings](#typed-submodel-bindings)
     - [Typed WpfProgram Bindings](#typed-wpfprogram-bindings)
     - [Mixing and matching bindings](#mixing-and-matching-bindings)
@@ -510,6 +511,14 @@ These bindings work very similarly to their non-`T` counterparts, except they ma
 - `Binding.OneWayT.id`
 - `Binding.OneWayToSource.id`
 - `Binding.CmdT.setAlways`
+
+#### Typed Command Bindings with a CommandParameter
+
+`Binding.CmdT.id` passes the `CommandParameter` on as an `obj`. The functions in `Binding.CmdParamT` (`model`, `set`, `modelAlways` and `setAlways`) convert it to the type of the parameter of the functions that you pass to them, so `canExec` and `exec` get the parameter with its real type. The conversion is an unboxing, so a parameter of another type, or `null` for a type that does not allow it, throws an exception. Because `canExec` depends on the parameter, `CanExecuteChanged` is raised on every update of the model.
+
+```F#
+member _.Remove = base.Get() (Binding.CmdParamT.set (fun (id: int) m -> m.CanRemove id) Msg.Remove)
+```
 
 #### Typed SubModel Bindings
 

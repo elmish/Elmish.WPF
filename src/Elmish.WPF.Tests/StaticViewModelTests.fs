@@ -345,3 +345,96 @@ module OneWayLazy =
 
       test <@ vm.NumPcTriggersFor vm.GetPropertyName = if not eq then 1 else 0 @>
   }
+
+
+
+module CmdParamT =
+
+
+  type internal ParamVm (args: ViewModelArgs<int, string>) =
+    inherit ViewModelBase<int, string> (args)
+
+    member vm.ModelCmd : ICommand =
+      vm.Get () (Binding.CmdParamT.model (fun (p: int) m -> p + m > 0) (fun p m -> string (p + m)))
+
+    member vm.SetCmd : ICommand =
+      vm.Get () (Binding.CmdParamT.set (fun (p: int) m -> p + m > 0) (fun p -> "set" + string p))
+
+    member vm.ModelAlwaysCmd : ICommand =
+      vm.Get () (Binding.CmdParamT.modelAlways (fun (p: int) m -> string (p + m)))
+
+    member vm.SetAlwaysCmd : ICommand =
+      vm.Get () (Binding.CmdParamT.setAlways (fun (p: int) -> "set" + string p))
+
+
+  [<Fact>]
+  let ``the CanExecute of model and set commands should return the value returned by canExec`` () =
+    Property.check <| property {
+      let! m = GenX.auto<int>
+      let! p = GenX.auto<int>
+
+      let vm = ParamVm (ViewModelArgs.createWithoutLogging m ignore)
+
+      test <@ vm.ModelCmd.CanExecute (box p) = (p + m > 0) @>
+      test <@ vm.SetCmd.CanExecute (box p) = (p + m > 0) @>
+    }
+
+
+  [<Fact>]
+  let ``the CanExecute of modelAlways and setAlways commands should return true`` () =
+    Property.check <| property {
+      let! m = GenX.auto<int>
+      let! p = GenX.auto<int>
+
+      let vm = ParamVm (ViewModelArgs.createWithoutLogging m ignore)
+
+      test <@ vm.ModelAlwaysCmd.CanExecute (box p) @>
+      test <@ vm.SetAlwaysCmd.CanExecute (box p) @>
+    }
+
+
+  [<Fact>]
+  let ``the Execute of model and modelAlways commands should dispatch the message returned by exec`` () =
+    Property.check <| property {
+      let! m = GenX.auto<int>
+      let! p = GenX.auto<int>
+
+      let dispatched = ResizeArray<string> ()
+      let vm = ParamVm (ViewModelArgs.createWithoutLogging m dispatched.Add)
+
+      vm.ModelCmd.Execute (box p)
+      vm.ModelAlwaysCmd.Execute (box p)
+
+      test <@ List.ofSeq dispatched = [ string (p + m); string (p + m) ] @>
+    }
+
+
+  [<Fact>]
+  let ``the Execute of set and setAlways commands should dispatch the message created from the parameter`` () =
+    Property.check <| property {
+      let! m = GenX.auto<int>
+      let! p = GenX.auto<int>
+
+      let dispatched = ResizeArray<string> ()
+      let vm = ParamVm (ViewModelArgs.createWithoutLogging m dispatched.Add)
+
+      vm.SetCmd.Execute (box p)
+      vm.SetAlwaysCmd.Execute (box p)
+
+      test <@ List.ofSeq dispatched = [ "set" + string p; "set" + string p ] @>
+    }
+
+
+  [<Fact>]
+  let ``when the model is updated, a command should always trigger CanExecuteChanged`` () =
+    Property.check <| property {
+      let! m1 = GenX.auto<int>
+      let! m2 = GenX.auto<int>
+
+      let vm = ParamVm (ViewModelArgs.createWithoutLogging m1 ignore)
+      let triggers = ref 0
+      vm.ModelCmd.CanExecuteChanged.Add (fun _ -> triggers.Value <- triggers.Value + 1)
+      IViewModel.updateModel (vm, m2)
+
+      test <@ triggers.Value = 1 @>
+    }

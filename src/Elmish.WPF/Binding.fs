@@ -308,6 +308,60 @@ module Binding =
         : string -> Binding<'model, 'msg, ICommand> =
       set (fun _ -> true) msg
 
+  /// <summary>
+  ///   Strongly-typed bindings that dispatch messages from the view and depend
+  ///   on the <c>CommandParameter</c>, which is converted to the type of the
+  ///   parameter of the functions that are passed to them.
+  /// </summary>
+  module CmdParamT =
+
+    /// <summary>
+    ///   Creates a <c>Command</c> binding that depends on the model and the
+    ///   <c>CommandParameter</c>.
+    /// </summary>
+    /// <param name="canExec">Indicates whether the command can execute.</param>
+    /// <param name="exec">Returns the message to dispatch.</param>
+    let model
+        (canExec: 'param -> 'model -> bool)
+        (exec: 'param -> 'model -> 'msg)
+        : string -> Binding<'model, 'msg, ICommand> =
+      CmdT.id false (fun p m -> canExec (unbox p) m)
+      >> mapMsgWithModel (fun p m -> exec (unbox p) m)
+
+    /// <summary>
+    ///   Creates a <c>Command</c> binding that depends on the
+    ///   <c>CommandParameter</c> and dispatches the message created from it.
+    /// </summary>
+    /// <param name="canExec">Indicates whether the command can execute.</param>
+    /// <param name="createMsg">Returns the message to dispatch.</param>
+    let set
+        (canExec: 'param -> 'model -> bool)
+        (createMsg: 'param -> 'msg)
+        : string -> Binding<'model, 'msg, ICommand> =
+      CmdT.id false (fun p m -> canExec (unbox p) m)
+      >> mapMsgWithModel (fun p _ -> createMsg (unbox p))
+
+    /// <summary>
+    ///   Creates a <c>Command</c> binding that depends on the model and the
+    ///   <c>CommandParameter</c> and always executes.
+    /// </summary>
+    /// <param name="exec">Returns the message to dispatch.</param>
+    let modelAlways
+        (exec: 'param -> 'model -> 'msg)
+        : string -> Binding<'model, 'msg, ICommand> =
+      model (fun _ _ -> true) exec
+
+    /// <summary>
+    ///   Creates a <c>Command</c> binding that depends on the
+    ///   <c>CommandParameter</c>, dispatches the message created from it, and
+    ///   always executes.
+    /// </summary>
+    /// <param name="createMsg">Returns the message to dispatch.</param>
+    let setAlways
+        (createMsg: 'param -> 'msg)
+        : string -> Binding<'model, 'msg, ICommand> =
+      set (fun _ _ -> true) createMsg
+
   module OneWay =
 
     /// Elemental instance of a one-way binding.
