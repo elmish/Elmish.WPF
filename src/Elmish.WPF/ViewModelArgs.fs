@@ -32,6 +32,12 @@ type ViewModelArgs<'model, 'msg> =
     { initialModel: 'model
       dispatch: 'msg -> unit
       loggingArgs: LoggingViewModelArgs }
+  with
+    /// The model that the view model is created from.
+    member this.InitialModel = this.initialModel
+
+    /// The logger of the view model.
+    member this.Logger = this.loggingArgs.log
 
 module ViewModelArgs =
   let internal create initialModel dispatch nameChain loggingArgs =
