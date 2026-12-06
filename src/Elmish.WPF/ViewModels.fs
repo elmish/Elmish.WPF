@@ -246,13 +246,14 @@ type [<AllowNullLiteral>] ViewModelBase<'model, 'msg>(args: ViewModelArgs<'model
   let mutable helper = ViewModelHelper.empty (fun () -> this) args
 
   let { loggingArgs = loggingArgs
-        initialModel = initialModel
         dispatch = dispatch } = args
   let { log = log; nameChain = nameChain } = loggingArgs
 
+  // A binding is created when it is first retrieved, which may be after the model was updated,
+  // so it must be created from the current model and not from the initial model.
   let initializeBinding initializedBindings binding =
     Initialize(loggingArgs, binding.Name, ViewModelHelper.getFunctionsForSubModelSelectedItem loggingArgs initializedBindings)
-      .Recursive(initialModel, dispatch, (fun () -> this |> IViewModel.currentModel), binding.Data)
+      .Recursive(helper.Model, dispatch, (fun () -> this |> IViewModel.currentModel), binding.Data)
 
   member _.Get<'a> ([<CallerMemberName>] ?memberName: string) =
     fun (binding: string -> Binding<'model, 'msg, 'a>) ->

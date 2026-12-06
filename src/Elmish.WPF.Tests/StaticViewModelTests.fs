@@ -196,6 +196,8 @@ module OneWay =
 
       let binding = oneWay id >> Binding.addSticky isEven
       let vm = TestVm(m, binding)
+      // The binding is created when it is first retrieved, so retrieve it before the update to make it remember the model
+      let _ = vm.GetProperty
 
       vm.UpdateModel (m + 1)
       test <@ vm.GetProperty = returnEven m (m + 1) @>
@@ -345,3 +347,57 @@ module OneWayLazy =
 
       test <@ vm.NumPcTriggersFor vm.GetPropertyName = if not eq then 1 else 0 @>
   }
+
+
+module RetrievedAfterUpdate =
+
+
+  [<Fact>]
+  let ``when a sequence binding is first retrieved after the model was updated, should contain the items of the current model`` () =
+    Property.check <| property {
+      let! m1 = GenX.auto<Guid list>
+      let! m2 = GenX.auto<Guid list>
+
+      let binding = oneWaySeqLazy id (=) (fun (items: Guid list) -> items :> seq<Guid>) (=) id
+      let vm = TestVm(m1, binding)
+
+      vm.UpdateModel m2
+
+      let items : ObservableCollection<Guid> = vm.GetProperty
+      test <@ Seq.toList items = m2 @>
+    }
+
+
+  [<Fact>]
+  let ``when a sub-model binding is first retrieved after the model was updated, should have the current model`` () =
+    Property.check <| property {
+      let! m1 = GenX.auto<int>
+      let! m2 = GenX.auto<int>
+
+      let binding name = subModel name ValueSome id ([]: Binding<int, obj> list) false
+      let vm = TestVm(m1, binding)
+
+      vm.UpdateModel m2
+
+      let child = vm.GetProperty |> unbox<IViewModel<int, obj>>
+      test <@ child.CurrentModel = m2 @>
+    }
+
+
+  [<Fact>]
+  let ``when a validated binding is first retrieved after the model was updated, should validate the current model`` () =
+    Property.check <| property {
+      let! m1 = GenX.auto<int>
+      let! m2 = GenX.auto<int>
+
+      let validate m = if m < 0 then ValueSome (string m) else ValueNone
+      let binding = Binding.twoWayValidate(string<int>, (fun _ _ -> ""), validate)
+      let vm = TestVm(m1, binding)
+
+      vm.UpdateModel m2
+      let _ = vm.GetProperty
+
+      let vm' = vm :> INotifyDataErrorInfo
+      test <@ vm'.HasErrors = (validate m2).IsSome @>
+      test <@ vm'.GetErrors vm.GetPropertyName |> Seq.cast<string> |> Seq.toList = (validate m2 |> ValueOption.toList) @>
+    }
