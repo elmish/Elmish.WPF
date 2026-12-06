@@ -376,6 +376,59 @@ module Binding =
       >> mapMsg Option.unbox
 
 
+  /// <summary>
+  ///   The strongly-typed counterpart of module <c>SubModelSelectedItem</c>.
+  ///   Exposes the selected one of the child view models of a
+  ///   <c>SubModelSeqKeyedT</c> binding.
+  ///   The output type is the type of those view models, and the value is
+  ///   <c>null</c> when nothing is selected.
+  ///   Can be used in binding lists if boxed using <see cref="boxT" />.
+  /// </summary>
+  module SubModelSelectedItemT =
+
+    /// <summary>
+    ///   Creates a two-way binding to a <c>SelectedItem</c>-like property where
+    ///   the <c>ItemsSource</c>-like property is a <c>SubModelSeqKeyedT</c>
+    ///   binding. Automatically converts the view models of that binding
+    ///   to/from their corresponding IDs, so the Elmish user code only has to
+    ///   work with the IDs. A missing ID is <c>ValueNone</c> in the model and
+    ///   <c>null</c> in the view.
+    ///
+    ///   The output type <c>'vm</c> is the type of the view models of that
+    ///   binding. It is not checked at compile time, so specify it by a type
+    ///   annotation, for example of the property.
+    ///
+    ///   Only use this if you are unable to use some kind of <c>SelectedValue</c>
+    ///   or <c>SelectedIndex</c> property with a normal <c>TwoWayT</c>
+    ///   binding. This binding is less type-safe. Retrieving it fails if
+    ///   <paramref name="subModelSeqBindingName" /> does not correspond to a
+    ///   <c>SubModelSeqKeyedT</c> binding that has already been retrieved, and
+    ///   it will throw at runtime if the inferred <c>'id</c> type does not
+    ///   match the actual ID type used in that binding.
+    /// </summary>
+    /// <param name="subModelSeqBindingName">
+    ///   The name of the <c>SubModelSeqKeyedT</c> binding that provides the
+    ///   selectable view models.
+    /// </param>
+    let vopt subModelSeqBindingName : string -> Binding<'id voption, 'id voption, 'vm> =
+      SubModelSelectedItem.create subModelSeqBindingName
+      |> createBindingT
+      >> mapModel (ValueOption.map box)
+      >> mapMsg (ValueOption.map unbox)
+
+    /// <summary>
+    ///   Like <see cref="vopt" />, but a missing ID is <c>None</c> in the model.
+    /// </summary>
+    /// <param name="subModelSeqBindingName">
+    ///   The name of the <c>SubModelSeqKeyedT</c> binding that provides the
+    ///   selectable view models.
+    /// </param>
+    let opt subModelSeqBindingName : string -> Binding<'id option, 'id option, 'vm> =
+      vopt subModelSeqBindingName
+      >> mapModel ValueOption.ofOption
+      >> mapMsg ValueOption.toOption
+
+
   module SubModelSelectedItem =
 
     /// Creates a two-way binding to a <c>SelectedItem</c>-like property where
@@ -612,6 +665,25 @@ module Binding =
       getWindow isModal onCloseRequested =
       SubModelWin.create getState createVM IViewModel.updateModel Func2.id2 getWindow isModal onCloseRequested
       |> createBindingT
+
+
+  /// <summary>
+  ///   The strongly-typed counterpart of module <c>SelectedIndex</c>.
+  ///   The output type is <c>int</c>; no selection is <c>-1</c> in the view.
+  /// </summary>
+  module SelectedIndexT =
+
+    /// Prebuilt binding intended for use with <code>Selector.SelectedIndex</code>.
+    let vopt : string -> Binding<int voption, int voption, int> =
+      TwoWayT.id
+      >> mapModel (ValueOption.defaultValue -1)
+      >> mapMsg (fun i -> if i < 0 then ValueNone else ValueSome i)
+
+    /// Prebuilt binding intended for use with <code>Selector.SelectedIndex</code>.
+    let opt : string -> Binding<int option, int option, int> =
+      vopt
+      >> mapModel ValueOption.ofOption
+      >> mapMsg ValueOption.toOption
 
 
   module SelectedIndex =

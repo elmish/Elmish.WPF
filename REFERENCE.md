@@ -35,6 +35,7 @@ Table of contents
   + [Typed Bindings](#typed-bindings)
     - [Typed One-way Bindings](#typed-one-way-bindings)
     - [Typed SubModel Bindings](#typed-submodel-bindings)
+    - [Typed Selection Bindings](#typed-selection-bindings)
     - [Typed WpfProgram Bindings](#typed-wpfprogram-bindings)
     - [Mixing and matching bindings](#mixing-and-matching-bindings)
 
@@ -519,6 +520,38 @@ You can create strongly-typed SubModels in much the same way as you can create n
 - `Binding.SubModelSeqUnkeyedT.id`
 - `Binding.SubModelSeqKeyedT.id`
 - `Binding.SubModelWinT.id`
+
+#### Typed Selection Bindings
+
+The modules `Binding.SubModelSelectedItemT` and `Binding.SelectedIndexT` are the typed counterparts of [`subModelSelectedItem`](#submodelselecteditem) and `Binding.SelectedIndex` for a selector (for example a `ListBox` or a `ComboBox`) whose `ItemsSource` is created by `Binding.SubModelSeqKeyedT.id`. Each has a `vopt` function, which keeps a missing selection as a `ValueNone` in the model, and an `opt` function, which keeps it as a `None`.
+
+- `Binding.SubModelSelectedItemT` exposes the selected child view model, or `null` when nothing is selected, and keeps only its ID in the model. The output type is the type of the child view models. It is not checked at compile time, so specify it by a type annotation. The selected item refers to the `ItemsSource` property by name, so that property has to be retrieved first, and the child view model should be marked `[<AllowNullLiteral>]` so that the property can be set to `null`.
+- `Binding.SelectedIndexT` exposes the selected index as an `int`, with `-1` when nothing is selected.
+
+```F#
+type [<AllowNullLiteral>] ItemViewModel (args) =
+  inherit ViewModelBase<Item, ItemMsg>(args)
+
+  member _.Name = base.Get() (Binding.OneWayT.id >> Binding.mapModel (fun item -> item.Name))
+
+type ListViewModel (args) =
+  inherit ViewModelBase<Model, Msg>(args)
+
+  let selectedItem : string -> Binding<Model, Msg, ItemViewModel> =
+    Binding.SubModelSelectedItemT.vopt "Items"
+    >> Binding.mapModel (fun m -> m.SelectedId)
+    >> Binding.mapMsg Select
+
+  member _.Items : ObservableCollection<ItemViewModel> =
+    base.Get() (
+      Binding.SubModelSeqKeyedT.id ItemViewModel (fun (item: Item) -> item.Id)
+      >> Binding.mapModel (fun m -> m.Items)
+      >> Binding.mapMsg ItemMsg)
+
+  member _.SelectedItem
+    with get () : ItemViewModel = base.Get() selectedItem
+    and set (item: ItemViewModel) = base.Set(item) selectedItem
+```
 
 #### Typed WpfProgram Bindings
 

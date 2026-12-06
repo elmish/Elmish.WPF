@@ -345,3 +345,235 @@ module OneWayLazy =
 
       test <@ vm.NumPcTriggersFor vm.GetPropertyName = if not eq then 1 else 0 @>
   }
+
+
+
+module SelectionT =
+
+
+  type internal Model =
+    { Items: int list
+      Selected: int voption
+      SelectedIndex: int voption }
+
+  type internal Msg =
+    | Select of int voption
+    | SelectIndex of int voption
+    | ItemMsg of int * string
+
+
+  /// The view model of an element of Items. It allows null so that a selected item can be set to null.
+  [<AllowNullLiteral>]
+  type internal ItemVm (args: ViewModelArgs<int, string>) =
+    inherit ViewModelBase<int, string> (args)
+
+    member vm.Value : int = vm.Get () Binding.OneWayT.id
+
+
+  type internal ParentVm (args: ViewModelArgs<Model, Msg>) =
+    inherit ViewModelBase<Model, Msg> (args)
+
+    let itemsBinding : string -> Binding<Model, Msg, ObservableCollection<ItemVm>> =
+      Binding.SubModelSeqKeyedT.id ItemVm (fun (id: int) -> id)
+      >> Binding.mapModel (fun (m: Model) -> m.Items)
+      >> Binding.mapMsg ItemMsg
+
+    let selectedItemBinding : string -> Binding<Model, Msg, ItemVm> =
+      Binding.SubModelSelectedItemT.vopt "Items"
+      >> Binding.mapModel (fun (m: Model) -> m.Selected)
+      >> Binding.mapMsg Select
+
+    let selectedItemOptBinding : string -> Binding<Model, Msg, ItemVm> =
+      Binding.SubModelSelectedItemT.opt "Items"
+      >> Binding.mapModel (fun (m: Model) -> ValueOption.toOption m.Selected)
+      >> Binding.mapMsg (ValueOption.ofOption >> Select)
+
+    let selectedIndexBinding : string -> Binding<Model, Msg, int> =
+      Binding.SelectedIndexT.vopt
+      >> Binding.mapModel (fun (m: Model) -> m.SelectedIndex)
+      >> Binding.mapMsg SelectIndex
+
+    let selectedIndexOptBinding : string -> Binding<Model, Msg, int> =
+      Binding.SelectedIndexT.opt
+      >> Binding.mapModel (fun (m: Model) -> ValueOption.toOption m.SelectedIndex)
+      >> Binding.mapMsg (ValueOption.ofOption >> SelectIndex)
+
+    /// The selected item refers to Items by name, so Items has to be retrieved first.
+    member vm.Items : ObservableCollection<ItemVm> = vm.Get () itemsBinding
+
+    member vm.SelectedItem
+      with get () : ItemVm = vm.Get () selectedItemBinding
+      and set (value: ItemVm) = vm.Set (value) selectedItemBinding
+
+    member vm.SelectedItemOpt
+      with get () : ItemVm = vm.Get () selectedItemOptBinding
+      and set (value: ItemVm) = vm.Set (value) selectedItemOptBinding
+
+    member vm.SelectedIndex
+      with get () : int = vm.Get () selectedIndexBinding
+      and set (value: int) = vm.Set (value) selectedIndexBinding
+
+    member vm.SelectedIndexOpt
+      with get () : int = vm.Get () selectedIndexOptBinding
+      and set (value: int) = vm.Set (value) selectedIndexOptBinding
+
+
+  let internal createVm items selected selectedIndex dispatch =
+    ParentVm (ViewModelArgs.createWithoutLogging { Items = items; Selected = selected; SelectedIndex = selectedIndex } dispatch)
+
+  /// Distinct IDs, possibly none.
+  let internal genIds : Gen<int list> =
+    Gen.int32 (Range.constant 0 1000)
+    |> Gen.list (Range.linear 0 10)
+    |> Gen.map List.distinct
+
+  /// Distinct IDs, at least one.
+  let internal genNonEmptyIds : Gen<int list> =
+    Gen.int32 (Range.constant 0 1000)
+    |> Gen.list (Range.linear 1 10)
+    |> Gen.map List.distinct
+
+  /// Nothing, or one of the IDs.
+  let internal genSelected (ids: int list) : Gen<int voption> =
+    match ids with
+    | [] -> Gen.constant ValueNone
+    | _ -> Gen.choice [ Gen.constant ValueNone; ids |> Gen.item |> Gen.map ValueSome ]
+
+  /// An index that can be selected; 0 is the boundary and is generated often.
+  let internal genNonNegativeIndex : Gen<int> =
+    Gen.choice [ Gen.constant 0; Gen.int32 (Range.constant 0 1000) ]
+
+  /// An index that means nothing selected; -1 is the boundary and is generated often.
+  let internal genNegativeIndex : Gen<int> =
+    Gen.choice [ Gen.constant -1; Gen.int32 (Range.constant -1000 -1) ]
+
+  let internal genIndex : Gen<int voption> =
+    Gen.int32 (Range.constant 0 1000)
+    |> Gen.option
+    |> Gen.map ValueOption.ofOption
+
+
+  [<Fact>]
+  let ``SubModelSelectedItemT vopt should return the view model of the selected ID and null when nothing is selected`` () =
+    Property.check <| property {
+      let! ids = genIds
+      let! selected = genSelected ids
+
+      let vm = createVm ids selected ValueNone ignore
+      let items = vm.Items
+
+      match selected with
+      | ValueNone ->
+          test <@ isNull vm.SelectedItem @>
+      | ValueSome selectedId ->
+          test <@ obj.ReferenceEquals (vm.SelectedItem, items |> Seq.find (fun item -> item.Value = selectedId)) @>
+    }
+
+
+  [<Fact>]
+  let ``SubModelSelectedItemT opt should return the view model of the selected ID and null when nothing is selected`` () =
+    Property.check <| property {
+      let! ids = genIds
+      let! selected = genSelected ids
+
+      let vm = createVm ids selected ValueNone ignore
+      let items = vm.Items
+
+      match selected with
+      | ValueNone ->
+          test <@ isNull vm.SelectedItemOpt @>
+      | ValueSome selectedId ->
+          test <@ obj.ReferenceEquals (vm.SelectedItemOpt, items |> Seq.find (fun item -> item.Value = selectedId)) @>
+    }
+
+
+  [<Fact>]
+  let ``SubModelSelectedItemT vopt should dispatch the ID of the view model that is set and ValueNone when null is set`` () =
+    Property.check <| property {
+      let! ids = genNonEmptyIds
+      let! selectedId = Gen.item ids
+
+      let dispatched = ResizeArray<Msg> ()
+      let vm = createVm ids ValueNone ValueNone dispatched.Add
+      let item = vm.Items |> Seq.find (fun item -> item.Value = selectedId)
+
+      vm.SelectedItem <- item
+      vm.SelectedItem <- null
+
+      test <@ List.ofSeq dispatched = [ Select (ValueSome selectedId); Select ValueNone ] @>
+    }
+
+
+  [<Fact>]
+  let ``SubModelSelectedItemT opt should dispatch the ID of the view model that is set and None when null is set`` () =
+    Property.check <| property {
+      let! ids = genNonEmptyIds
+      let! selectedId = Gen.item ids
+
+      let dispatched = ResizeArray<Msg> ()
+      let vm = createVm ids ValueNone ValueNone dispatched.Add
+      let item = vm.Items |> Seq.find (fun item -> item.Value = selectedId)
+
+      vm.SelectedItemOpt <- item
+      vm.SelectedItemOpt <- null
+
+      test <@ List.ofSeq dispatched = [ Select (ValueSome selectedId); Select ValueNone ] @>
+    }
+
+
+  [<Fact>]
+  let ``SelectedIndexT vopt should return -1 when nothing is selected and the selected index otherwise`` () =
+    Property.check <| property {
+      let! selectedIndex = genIndex
+
+      let vm = createVm [] ValueNone selectedIndex ignore
+
+      match selectedIndex with
+      | ValueNone -> test <@ vm.SelectedIndex = -1 @>
+      | ValueSome i -> test <@ vm.SelectedIndex = i @>
+    }
+
+
+  [<Fact>]
+  let ``SelectedIndexT opt should return -1 when nothing is selected and the selected index otherwise`` () =
+    Property.check <| property {
+      let! selectedIndex = genIndex
+
+      let vm = createVm [] ValueNone selectedIndex ignore
+
+      match selectedIndex with
+      | ValueNone -> test <@ vm.SelectedIndexOpt = -1 @>
+      | ValueSome i -> test <@ vm.SelectedIndexOpt = i @>
+    }
+
+
+  [<Fact>]
+  let ``SelectedIndexT vopt should dispatch ValueNone for a negative index and ValueSome for any other index`` () =
+    Property.check <| property {
+      let! index = genNonNegativeIndex
+      let! negativeIndex = genNegativeIndex
+
+      let dispatched = ResizeArray<Msg> ()
+      let vm = createVm [] ValueNone ValueNone dispatched.Add
+
+      vm.SelectedIndex <- index
+      vm.SelectedIndex <- negativeIndex
+
+      test <@ List.ofSeq dispatched = [ SelectIndex (ValueSome index); SelectIndex ValueNone ] @>
+    }
+
+
+  [<Fact>]
+  let ``SelectedIndexT opt should dispatch None for a negative index and Some for any other index`` () =
+    Property.check <| property {
+      let! index = genNonNegativeIndex
+      let! negativeIndex = genNegativeIndex
+
+      let dispatched = ResizeArray<Msg> ()
+      let vm = createVm [] ValueNone ValueNone dispatched.Add
+
+      vm.SelectedIndexOpt <- index
+      vm.SelectedIndexOpt <- negativeIndex
+
+      test <@ List.ofSeq dispatched = [ SelectIndex (ValueSome index); SelectIndex ValueNone ] @>
+    }
