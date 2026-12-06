@@ -5,6 +5,7 @@ open System.Windows
 open Elmish
 open System.Windows.Input
 open System.Collections.ObjectModel
+open System.Collections.Specialized
 
 
 module Binding =
@@ -237,6 +238,25 @@ module Binding =
       |> createBindingT
 
   /// <summary>
+  ///   The strongly-typed counterpart of <c>Binding.twoWaySeq</c> with parameter <c>getId</c>.
+  ///   Exposes an <c>ObservableCollection</c> of items for binding that the view may change,
+  ///   for example a <c>DataGrid</c> in which the user adds and removes rows.
+  ///   A change made by the view is the message <c>NotifyCollectionChangedEventArgs</c>.
+  ///   The model is the source of truth: after the message has been handled,
+  ///   the collection is made equal to the sequence in the model.
+  /// </summary>
+  module TwoWaySeqT =
+
+    /// <summary>
+    /// Elemental instance of a TwoWaySeqT binding
+    /// </summary>
+    /// <param name="itemEquals">Defines whether an item is "equal" and needs to be updated if the ids are the same</param>
+    /// <param name="getId">Unique identifier for each item in the list (for efficient updates).</param>
+    let id itemEquals (getId: 'a -> 'id) : string -> Binding<_, NotifyCollectionChangedEventArgs, _> =
+      TwoWaySeq.create itemEquals getId
+      |> createBindingT
+
+  /// <summary>
   ///   Strongly-typed bindings that dispatch messages from the view.
   /// </summary>
   module CmdT =
@@ -434,6 +454,14 @@ module Binding =
 
     let internal create get itemEquals getId =
       OneWaySeq.create itemEquals getId
+      |> BindingData.mapModel get
+      |> createBinding
+
+
+  module TwoWaySeq =
+
+    let internal create get itemEquals getId =
+      TwoWaySeq.create itemEquals getId
       |> BindingData.mapModel get
       |> createBinding
 
@@ -909,6 +937,94 @@ type Binding private () =
     Binding.OneWaySeq.create id itemEquals getId
     >> Binding.addLazy refEq
     >> Binding.mapModel get
+
+
+  /// <summary>
+  ///   Creates a two-way binding to a sequence of items, each uniquely
+  ///   identified by the value returned by <paramref name="getId"/>. The view
+  ///   may change the sequence, for example a <c>DataGrid</c> in which the user
+  ///   adds, edits and removes rows. Each change is passed to
+  ///   <paramref name="update"/> as <c>NotifyCollectionChangedEventArgs</c>,
+  ///   whose items are the items of the sequence, and the message that it
+  ///   returns is dispatched. The model remains the source of truth: after the
+  ///   message has been handled, the sequence in the view is made equal to the
+  ///   sequence in the model, so a change that the model does not accept is
+  ///   undone in the view. The ids must be unique.
+  ///   The binding will not be updated from the model if the output of
+  ///   <paramref name="get"/> does not change, as determined by
+  ///   <paramref name="equals"/>. The binding is backed by a persistent
+  ///   <c>ObservableCollection</c>, so only changed items (as determined by
+  ///   <paramref name="itemEquals"/>) will be replaced.
+  /// </summary>
+  /// <param name="get">Gets the intermediate value from the model.</param>
+  /// <param name="equals">
+  ///   Indicates whether two intermediate values are equal. Good candidates are
+  ///   <c>elmEq</c> and <c>refEq</c>.
+  /// </param>
+  /// <param name="map">Transforms the value into the final collection.</param>
+  /// <param name="itemEquals">
+  ///   Indicates whether two collection items are equal. Good candidates are
+  ///   <c>elmEq</c>, <c>refEq</c>, or simply <c>(=)</c>.
+  /// </param>
+  /// <param name="getId">Gets a unique identifier for a collection
+  /// item.</param>
+  /// <param name="update">
+  ///   Returns the message to dispatch for a change made by the view. It
+  ///   receives the change and the current model.
+  /// </param>
+  static member twoWaySeqLazy
+      (get: 'model -> 'a,
+       equals: 'a -> 'a -> bool,
+       map: 'a -> #seq<'b>,
+       itemEquals: 'b -> 'b -> bool,
+       getId: 'b -> 'id,
+       update: NotifyCollectionChangedEventArgs -> 'model -> 'msg)
+      : string -> Binding<'model, 'msg> =
+    Binding.TwoWaySeq.create map itemEquals getId
+    >> Binding.addLazy equals
+    >> Binding.mapModel get
+    >> Binding.mapMsgWithModel update
+
+
+  /// <summary>
+  ///   Creates a two-way binding to a sequence of items, each uniquely
+  ///   identified by the value returned by <paramref name="getId"/>. The view
+  ///   may change the sequence, for example a <c>DataGrid</c> in which the user
+  ///   adds, edits and removes rows. Each change is passed to
+  ///   <paramref name="update"/> as <c>NotifyCollectionChangedEventArgs</c>,
+  ///   whose items are the items of the sequence, and the message that it
+  ///   returns is dispatched. The model remains the source of truth: after the
+  ///   message has been handled, the sequence in the view is made equal to the
+  ///   sequence in the model, so a change that the model does not accept is
+  ///   undone in the view. The ids must be unique.
+  ///   The binding will not be updated from the model if the output of
+  ///   <paramref name="get"/> is referentially equal. This is the same as
+  ///   calling <see cref="twoWaySeqLazy"/> with <c>equals = refEq</c> and
+  ///   <c>map = id</c>. The binding is backed by a persistent
+  ///   <c>ObservableCollection</c>, so only changed items (as determined by
+  ///   <paramref name="itemEquals"/>) will be replaced.
+  /// </summary>
+  /// <param name="get">Gets the collection from the model.</param>
+  /// <param name="itemEquals">
+  ///   Indicates whether two collection items are equal. Good candidates are
+  ///   <c>elmEq</c>, <c>refEq</c>, or simply <c>(=)</c>.
+  /// </param>
+  /// <param name="getId">Gets a unique identifier for a collection
+  /// item.</param>
+  /// <param name="update">
+  ///   Returns the message to dispatch for a change made by the view. It
+  ///   receives the change and the current model.
+  /// </param>
+  static member twoWaySeq
+      (get: 'model -> #seq<'a>,
+       itemEquals: 'a -> 'a -> bool,
+       getId: 'a -> 'id,
+       update: NotifyCollectionChangedEventArgs -> 'model -> 'msg)
+      : string -> Binding<'model, 'msg> =
+    Binding.TwoWaySeq.create id itemEquals getId
+    >> Binding.addLazy refEq
+    >> Binding.mapModel get
+    >> Binding.mapMsgWithModel update
 
 
   /// <summary>Creates a two-way binding.</summary>
@@ -2977,6 +3093,64 @@ module Extensions =
         : string -> Binding<'model, 'msg> =
       Binding.OneWayToSource.vopt
       >> Binding.mapMsg set
+
+
+    /// <summary>
+    ///   Creates a two-way binding to a sequence of items, each uniquely
+    ///   identified by the value returned by <paramref name="getId"/>. The view
+    ///   may change the sequence. See the overload of <c>twoWaySeqLazy</c>
+    ///   whose <paramref name="update"/> also receives the model.
+    /// </summary>
+    /// <param name="get">Gets the intermediate value from the model.</param>
+    /// <param name="equals">
+    ///   Indicates whether two intermediate values are equal. Good candidates are
+    ///   <c>elmEq</c> and <c>refEq</c>.
+    /// </param>
+    /// <param name="map">Transforms the value into the final collection.</param>
+    /// <param name="itemEquals">
+    ///   Indicates whether two collection items are equal. Good candidates are
+    ///   <c>elmEq</c>, <c>refEq</c>, or simply <c>(=)</c>.
+    /// </param>
+    /// <param name="getId">Gets a unique identifier for a collection
+    /// item.</param>
+    /// <param name="update">Returns the message to dispatch for a change made by the view.</param>
+    static member twoWaySeqLazy
+        (get: 'model -> 'a,
+         equals: 'a -> 'a -> bool,
+         map: 'a -> #seq<'b>,
+         itemEquals: 'b -> 'b -> bool,
+         getId: 'b -> 'id,
+         update: NotifyCollectionChangedEventArgs -> 'msg)
+        : string -> Binding<'model, 'msg> =
+      Binding.TwoWaySeq.create map itemEquals getId
+      >> Binding.addLazy equals
+      >> Binding.mapModel get
+      >> Binding.mapMsg update
+
+    /// <summary>
+    ///   Creates a two-way binding to a sequence of items, each uniquely
+    ///   identified by the value returned by <paramref name="getId"/>. The view
+    ///   may change the sequence. See the overload of <c>twoWaySeq</c> whose
+    ///   <paramref name="update"/> also receives the model.
+    /// </summary>
+    /// <param name="get">Gets the collection from the model.</param>
+    /// <param name="itemEquals">
+    ///   Indicates whether two collection items are equal. Good candidates are
+    ///   <c>elmEq</c>, <c>refEq</c>, or simply <c>(=)</c>.
+    /// </param>
+    /// <param name="getId">Gets a unique identifier for a collection
+    /// item.</param>
+    /// <param name="update">Returns the message to dispatch for a change made by the view.</param>
+    static member twoWaySeq
+        (get: 'model -> #seq<'a>,
+         itemEquals: 'a -> 'a -> bool,
+         getId: 'a -> 'id,
+         update: NotifyCollectionChangedEventArgs -> 'msg)
+        : string -> Binding<'model, 'msg> =
+      Binding.TwoWaySeq.create id itemEquals getId
+      >> Binding.addLazy refEq
+      >> Binding.mapModel get
+      >> Binding.mapMsg update
 
 
     /// <summary>Creates a two-way binding.</summary>

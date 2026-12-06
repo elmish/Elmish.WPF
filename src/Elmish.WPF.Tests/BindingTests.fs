@@ -1,5 +1,7 @@
 module BindingTests.M
 
+open System.Collections.Specialized
+
 open Xunit
 open Hedgehog
 open Swensen.Unquote
@@ -32,6 +34,11 @@ module internal Helpers =
   let getOneWaySeqData f =
     match getBaseBindingData (f "").Data with
     | OneWaySeqData d -> d
+    | _ -> failwith "Incorrect binding"
+
+  let getTwoWaySeqData f =
+    match getBaseBindingData (f "").Data with
+    | TwoWaySeqData d -> d
     | _ -> failwith "Incorrect binding"
 
   let getTwoWayData f =
@@ -243,6 +250,171 @@ module oneWaySeqLazy =
 
       test <@ d.ItemEquals (box x) (box y) = itemEquals x y @>
     }
+
+
+
+module twoWaySeq =
+
+
+  let private resetArgs = NotifyCollectionChangedEventArgs NotifyCollectionChangedAction.Reset
+
+
+  module updateModel =
+
+
+    [<Fact>]
+    let ``sets the correct binding name`` () =
+      Property.check <| property {
+        let! bindingName = GenX.auto<string>
+        let binding = bindingName |> Binding.twoWaySeq(fail, fail2, fail, fail2)
+        test <@ binding.Name = bindingName @>
+      }
+
+
+    [<Fact>]
+    let ``final get returns value from original get`` () =
+      Property.check <| property {
+        let! x = GenX.auto<int>
+
+        let get (i: int) = Seq.singleton i
+        let d = Binding.TwoWaySeq.create get fail2 fail |> getTwoWaySeqData
+
+        test <@ d.Get x |> Seq.map unbox |> Seq.toList = (get x |> Seq.toList) @>
+      }
+
+
+    [<Fact>]
+    let ``final getId returns value from original getId`` () =
+      Property.check <| property {
+        let! x = GenX.auto<int>
+
+        let getId = string<int>
+        let d = Binding.twoWaySeq(fail, fail2, getId, fail2) |> getTwoWaySeqData
+
+        test <@ d.GetId (box x) |> unbox = getId x @>
+      }
+
+
+    [<Fact>]
+    let ``final itemEquals returns value from original itemEquals`` () =
+      Property.check <| property {
+        let! x = GenX.auto<int>
+        let! y = GenX.auto<int>
+
+        let itemEquals : int -> int -> bool = (=)
+        let d = Binding.twoWaySeq(fail, itemEquals, fail, fail2) |> getTwoWaySeqData
+
+        test <@ d.ItemEquals (box x) (box y) = itemEquals x y @>
+      }
+
+
+    [<Fact>]
+    let ``final update returns value from original update`` () =
+      Property.check <| property {
+        let! m = GenX.auto<int>
+
+        let update (args: NotifyCollectionChangedEventArgs) (m: int) = string m + string args.Action
+        let d = Binding.twoWaySeq((fun (_: int) -> Seq.empty<int>), fail2, fail, update) |> getTwoWaySeqData
+
+        test <@ d.Update resetArgs m = update resetArgs m @>
+      }
+
+
+
+  module noUpdateModel =
+
+
+    [<Fact>]
+    let ``sets the correct binding name`` () =
+      Property.check <| property {
+        let! bindingName = GenX.auto<string>
+        let binding = bindingName |> Binding.twoWaySeq(fail, fail2, fail, (fail: NotifyCollectionChangedEventArgs -> int))
+        test <@ binding.Name = bindingName @>
+      }
+
+
+    [<Fact>]
+    let ``final update returns value from original update`` () =
+      Property.check <| property {
+        let! m = GenX.auto<int>
+
+        let update (args: NotifyCollectionChangedEventArgs) = string args.Action
+        let d = Binding.twoWaySeq((fun (_: int) -> Seq.empty<int>), fail2, fail, update) |> getTwoWaySeqData
+
+        test <@ d.Update resetArgs m = update resetArgs @>
+      }
+
+
+
+module twoWaySeqLazy =
+
+
+  let private resetArgs = NotifyCollectionChangedEventArgs NotifyCollectionChangedAction.Reset
+
+
+  module updateModel =
+
+
+    [<Fact>]
+    let ``sets the correct binding name`` () =
+      Property.check <| property {
+        let! bindingName = GenX.auto<string>
+        let binding = bindingName |> Binding.twoWaySeqLazy(fail, fail2, fail, fail2, fail, fail2)
+        test <@ binding.Name = bindingName @>
+      }
+
+
+    [<Fact>]
+    let ``final getId returns value from original getId`` () =
+      Property.check <| property {
+        let! x = GenX.auto<int>
+
+        let getId = string<int>
+        let d = Binding.twoWaySeqLazy(fail, fail2, fail, fail2, getId, fail2) |> getTwoWaySeqData
+
+        test <@ d.GetId (box x) |> unbox = getId x @>
+      }
+
+
+    [<Fact>]
+    let ``final itemEquals returns value from original itemEquals`` () =
+      Property.check <| property {
+        let! x = GenX.auto<int>
+        let! y = GenX.auto<int>
+
+        let itemEquals : int -> int -> bool = (=)
+        let d = Binding.twoWaySeqLazy(fail, fail2, fail, itemEquals, fail, fail2) |> getTwoWaySeqData
+
+        test <@ d.ItemEquals (box x) (box y) = itemEquals x y @>
+      }
+
+
+    [<Fact>]
+    let ``final update returns value from original update`` () =
+      Property.check <| property {
+        let! m = GenX.auto<int>
+
+        let update (args: NotifyCollectionChangedEventArgs) (m: int) = string m + string args.Action
+        let d = Binding.twoWaySeqLazy((fun (_: int) -> 0), (=), (fun _ -> Seq.empty<int>), fail2, fail, update) |> getTwoWaySeqData
+
+        test <@ d.Update resetArgs m = update resetArgs m @>
+      }
+
+
+
+  module noUpdateModel =
+
+
+    [<Fact>]
+    let ``final update returns value from original update`` () =
+      Property.check <| property {
+        let! m = GenX.auto<int>
+
+        let update (args: NotifyCollectionChangedEventArgs) = string args.Action
+        let d = Binding.twoWaySeqLazy((fun (_: int) -> 0), (=), (fun _ -> Seq.empty<int>), fail2, fail, update) |> getTwoWaySeqData
+
+        test <@ d.Update resetArgs m = update resetArgs @>
+      }
 
 
 

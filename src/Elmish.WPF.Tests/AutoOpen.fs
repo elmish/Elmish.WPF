@@ -72,3 +72,11 @@ module List =
     (ma |> List.take i)
     @ [ a ]
     @ (ma |> List.skip (i + 1))
+
+
+/// Runs the work that is queued on the dispatcher of the current thread.
+let flushDispatcher () =
+  let frame = System.Windows.Threading.DispatcherFrame ()
+  let stop = System.Windows.Threading.DispatcherOperationCallback (fun _ -> frame.Continue <- false; null)
+  System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, stop, (null: obj)) |> ignore
+  System.Windows.Threading.Dispatcher.PushFrame frame
