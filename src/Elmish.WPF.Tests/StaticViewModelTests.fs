@@ -81,6 +81,95 @@ type internal TestVm<'model, 'msg, 'B1>(model, binding: string -> Binding<'model
 
 
 
+module BindingOverloads =
+
+
+  type internal OverloadsVm(args: ViewModelArgs<int, int>) =
+    inherit ViewModelBase<int, int>(args)
+
+    member vm.Value = vm.Get(Binding.OneWayT.id<int, int> "ValueBinding")
+    member vm.SetValue (value: int) = vm.Set(value, Binding.OneWayToSourceT.id<int, int> "SetValueBinding")
+    member vm.Notify (name: string) = vm.NotifyPropertyChanged name
+
+
+  type internal TextVm(args: ViewModelArgs<string, string>) =
+    inherit ViewModelBase<string, string>(args)
+
+    member vm.SetText (text: string) = vm.Set(text, Binding.OneWayToSourceT.id<string, string> "Text")
+
+
+  [<Fact>]
+  let ``Get with a binding should return the value for the current model`` () =
+    Property.check <| property {
+      let! m1 = GenX.auto<int>
+      let! m2 = GenX.auto<int>
+
+      let vm = OverloadsVm(ViewModelArgs.createWithoutLogging m1 ignore)
+      let first = vm.Value
+      IViewModel.updateModel (vm, m2)
+
+      test <@ first = m1 @>
+      test <@ vm.Value = m2 @>
+    }
+
+
+  [<Fact>]
+  let ``Get with a binding should register the binding under its name`` () =
+    Property.check <| property {
+      let! m1 = GenX.auto<int>
+      let! m2 = GenX.auto<int> |> GenX.notEqualTo m1
+
+      let vm = OverloadsVm(ViewModelArgs.createWithoutLogging m1 ignore)
+      let names = ResizeArray<string>()
+      (vm :> INotifyPropertyChanged).PropertyChanged.Add (fun e -> names.Add e.PropertyName)
+      let _ = vm.Value
+      IViewModel.updateModel (vm, m2)
+
+      test <@ List.ofSeq names = [ "ValueBinding" ] @>
+    }
+
+
+  [<Fact>]
+  let ``Set with a binding should dispatch the message every time it is called`` () =
+    Property.check <| property {
+      let! v1 = GenX.auto<int>
+      let! v2 = GenX.auto<int>
+
+      let dispatched = ResizeArray<int>()
+      let vm = OverloadsVm(ViewModelArgs.createWithoutLogging 0 dispatched.Add)
+      vm.SetValue v1
+      vm.SetValue v2
+
+      test <@ List.ofSeq dispatched = [ v1; v2 ] @>
+    }
+
+
+  [<Fact>]
+  let ``Set with a binding should dispatch a string value`` () =
+    let dispatched = ResizeArray<string>()
+    let vm = TextVm(ViewModelArgs.createWithoutLogging "" dispatched.Add)
+
+    vm.SetText "a"
+
+    test <@ List.ofSeq dispatched = [ "a" ] @>
+
+
+  [<Fact>]
+  let ``NotifyPropertyChanged should trigger NotifyPropertyChanged for the specified property`` () =
+    Property.check <| property {
+      let! name = GenX.auto<string>
+
+      let vm = OverloadsVm(ViewModelArgs.createWithoutLogging 0 ignore)
+      let names = ResizeArray<string>()
+      (vm :> INotifyPropertyChanged).PropertyChanged.Add (fun e -> names.Add e.PropertyName)
+
+      vm.Notify name
+
+      test <@ List.ofSeq names = [ name ] @>
+    }
+
+
+
 [<AutoOpen>]
 module Helpers =
 

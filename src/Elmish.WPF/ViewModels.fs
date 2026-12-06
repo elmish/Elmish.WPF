@@ -254,6 +254,11 @@ type [<AllowNullLiteral>] ViewModelBase<'model, 'msg>(args: ViewModelArgs<'model
     Initialize(loggingArgs, binding.Name, ViewModelHelper.getFunctionsForSubModelSelectedItem loggingArgs initializedBindings)
       .Recursive(initialModel, dispatch, (fun () -> this |> IViewModel.currentModel), binding.Data)
 
+  /// Raises PropertyChanged for the property with the specified name.
+  /// Use it for a property whose value does not come from a binding, for example a property that is computed from other properties.
+  member _.NotifyPropertyChanged (name: string) =
+    ViewModelHelper.raiseEvents [ PropertyChanged name ] helper
+
   member _.Get<'a> ([<CallerMemberName>] ?memberName: string) =
     fun (binding: string -> Binding<'model, 'msg, 'a>) ->
       let result =
@@ -291,6 +296,10 @@ type [<AllowNullLiteral>] ViewModelBase<'model, 'msg>(args: ViewModelArgs<'model
         failwithf $"[%s{nameChain}] Get FAILED: Binding {memberName} returned an error {e}"
       | Some (Ok r) -> r
 
+  /// Gets the value of a binding that already has a name. The binding is registered under its name.
+  member vm.Get<'a> (binding: Binding<'model, 'msg, 'a>) =
+    vm.Get<'a>(binding.Name) (fun _ -> binding)
+
   member _.Set<'a> (value: 'a, [<CallerMemberName>] ?memberName: string) =
     fun (binding: string -> Binding<'model, 'msg, 'a>) ->
       try
@@ -316,6 +325,12 @@ type [<AllowNullLiteral>] ViewModelBase<'model, 'msg>(args: ViewModelArgs<'model
       with e ->
         log.LogError(e, "[{BindingNameChain}] Set FAILED: Exception thrown while processing binding {BindingName}", nameChain, memberName)
         reraise ()
+
+  /// Sets the value of a binding that already has a name. The binding is registered under its name.
+  /// The value comes first, as in `Set(value) binding`: with the binding first, a call with a string value
+  /// would also fit `Set(value, memberName)` and could not be resolved.
+  member vm.Set<'a> (value: 'a, binding: Binding<'model, 'msg, 'a>) =
+    vm.Set<'a>(value, binding.Name) (fun _ -> binding)
 
   interface IViewModel<'model, 'msg> with
     member _.CurrentModel = helper.Model
